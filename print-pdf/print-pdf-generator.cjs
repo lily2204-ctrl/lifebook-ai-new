@@ -175,6 +175,24 @@ async function fetchBook(bookId) {
   if (error) throw new Error(`[print-pdf] Supabase fetch failed: ${error.message}`);
   if (!data)  throw new Error(`[print-pdf] Book not found: ${bookId}`);
 
+  // This module is Hebrew-only, and nothing below this line knows it. The frame
+  // around the story — dedication, filler, closing page, back cover — is six
+  // hardcoded Hebrew strings; ctx.direction is set to 'rtl' unconditionally in
+  // five places; the story face is Frank Ruhl Libre, a Hebrew serif. An English
+  // book therefore does not fail here, it succeeds into a defective book: Hebrew
+  // furniture around English text, with nothing in the log to say so.
+  //
+  // So it is stopped at the only point both PDF builders pass through. The cost
+  // of the wrong answer is asymmetric: a false stop is an error message, a false
+  // pass is a printed book, a burnt credit and a parcel to a customer.
+  const language = String(data.language || 'he').trim().toLowerCase();
+  if (language !== 'he') {
+    throw new Error(
+      `[print-pdf] Print pipeline supports Hebrew only; language='${data.language}' not supported ` +
+      `(book ${bookId}). See CLAUDE.md — "English is not supported in print".`
+    );
+  }
+
   return {
     bookId:        data.book_id,
     childName:     data.child_name      || '',
