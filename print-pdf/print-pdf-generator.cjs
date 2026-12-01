@@ -1407,7 +1407,7 @@ function renderStoryTextPagePng(text) {
     const LINE_H     = Math.round(FONT_SIZE * 1.75);
     const MAX_W      = PX - MARGIN_PX * 2;
 
-    ctx.font      = `${FONT_SIZE}px Arial Unicode MS, Arial, sans-serif`;
+    ctx.font      = `400 ${FONT_SIZE}px FrankRuhlLibre, serif`;
     ctx.direction = 'rtl';
 
     const lines   = punctuationWrap(ctx, text, MAX_W);
@@ -1694,7 +1694,7 @@ function renderFramePagePng(textLines, ruleYMms = [], nameLine = null, logo = nu
   for (const line of textLines) {
     if (!line.text) continue;
     const fsPx = line.fontSize * mm2px;
-    ctx.font      = `${line.bold ? '700 ' : '400 '}${fsPx}px Arial Unicode MS, Arial, sans-serif`;
+    ctx.font      = `${line.bold ? '700 ' : '400 '}${fsPx}px FrankRuhlLibre, serif`;
     ctx.fillStyle = line.color || '#2c1a0e';
     ctx.fillText(line.text, PX / 2, line.yFrac * PH);
   }
@@ -2441,16 +2441,16 @@ async function generateCoverPDF(bookId, options = {}) {
 
     const dedicFsPx = Math.round(COVER_PX * 0.042);
     bctx.fillStyle = '#2c1a0e';
-    bctx.font = `400 ${dedicFsPx}px Arial Unicode MS, Arial, sans-serif`;
+    bctx.font = `400 ${dedicFsPx}px FrankRuhlLibre, serif`;
     bctx.fillText('ספר זה נכתב במיוחד עבור', centreX, COVER_H_PX * BACK_DEDIC_Y);
     if (book.childName) {
-      bctx.font = `600 ${Math.round(dedicFsPx * 1.15)}px Arial Unicode MS, Arial, sans-serif`;
+      bctx.font = `700 ${Math.round(dedicFsPx * 1.15)}px FrankRuhlLibre, serif`;
       bctx.fillText(book.childName, centreX, COVER_H_PX * BACK_DEDIC_Y + dedicFsPx * 1.6);
     }
 
     // lifebooksil.com — small, near bottom
     const domainFsPx = Math.round(COVER_PX * 0.026);
-    bctx.font      = `400 ${domainFsPx}px Arial Unicode MS, Arial, sans-serif`;
+    bctx.font      = `400 ${domainFsPx}px FrankRuhlLibre, serif`;
     bctx.fillStyle = '#a08060';
     bctx.fillText('lifebooksil.com', centreX, COVER_H_PX * BACK_DOMAIN_Y);
   }
