@@ -231,6 +231,19 @@ Note `punctuationWrap()` (`:1134`) is already language-agnostic — it measures 
 
 Line numbers above are post-guard (file is 2,545 lines). Trust the strings and the function names over the numbers — the numbers move with every edit.
 
+## ⏳ OpenAI Model Shutdown Deadlines — Both Engines Are On A Clock
+Every model this product calls is deprecated. `gpt-image-1` already died on **2026-10-23** and took the illustration engine with it for 39 days without a single alert — the API returned `400 The model 'gpt-image-1' does not exist`, the pipeline logged `0/12 images` and finished as if nothing were wrong. Last book with images: `4af12287` (2026-10-20). Every book from 2026-10-23 on: 0/12 and no cover. Do not let the next two dates arrive the same way.
+
+| Model | Shutdown | Replacement | Where in code |
+|---|---|---|---|
+| `gpt-image-2` | **2027-02-10** | `gpt-image-2.6-sunburst` / `-flare` | `server.js:175` (`images.edit` — **the only customer path**, since `USE_IMAGE_EDIT=true` at `:18` makes it the sole route) + `images.generate` at `:2347, :2464, :2656, :2887, :3064, :3116` |
+| `gpt-4o-mini` | **2027-01-14** | `gpt-6-luna` | `server.js:715, :2082, :2229, :2813, :2982` — includes STEP 1 photo analysis and STEP 2 story writing |
+| `gpt-image-1` | 2026-10-23 (gone) | — | `print-pdf/print-pdf-generator.cjs:380, 412, 470, 523` are **retired outpaint/square paths** — dead code, leave dead. `:1066` is live. |
+
+- `gpt-6-luna` is confirmed to accept image input (needed for STEP 1), supports `structured_outputs` (needed for `response_format: json_object`), and is **cheaper** than `gpt-4o-mini` — $0.10/$0.50 vs $0.15/$0.60 per 1M. `temperature` support is NOT confirmed; `:2232` passes `temperature: 0.8`.
+- **Deferred by owner decision (2026-12-01): move 2** — a single `IMAGE_MODEL` env-var constant replacing the seven hardcoded image-model strings, so the next shutdown is an env change in Railway, not a code deploy. Revisit only if continuing after 2027-01-10.
+- Check the live list for free, never from the local `.env` (its key has been revoked before): `curl -s https://api.openai.com/v1/models -H "Authorization: Bearer $OPENAI_API_KEY" | grep -o '"id": *"[^"]*"'`. `/v1/models` is not billed. Verified 2026-12-01: `gpt-image-1` absent; `gpt-image-2`, `gpt-image-2.5/2.6-sunburst/-flare`, `gpt-4o-mini`, `gpt-6-luna` all present.
+
 ## Known Bugs — Open
 - **Stale square-format cache can silently resurrect the retired format** (found 2026-11-16 while choosing a source book for the brightness test). `generatePrintPDF` STEP 3 reuses `debug/{bookId}/page-*-wide.jpg` whenever the file exists (`:1975-1976`), and STEP 4 does the same for the upscales. Three books still carry cache written **before** the 2026-08-24 switch to 19×28.5: `5cde1a83`, `f79ec765`, `cd89c3cd` — their `wide.jpg` is 1024×1024 and their `wide-upscaled.png` is 4096×4096, i.e. the square-as-canvas contract that LIFEBOOK_SPEC.md §3 retired. Re-running print generation on any of those three today produces a square-sourced file **with no warning in the log**, because the cache hit is reported as a success. The cache key is the filename only; it carries no record of the geometry it was built under. Until that is fixed, delete the book's debug folder before regenerating any book last processed before 2026-08-24.
 - **The cover gets no print-brightness compensation at all** (found 2026-11-16). `printBrighten()` (`:985`) is called exactly twice, both inside `generatePrintPDF` — `:2053` for the illustration page and `:2058` for the text background. `generateCoverPDF` (`:2241`) never calls it. So the interior carries a +5% lift and the cover carries none, and the two are printed on the same paper from the same source image. Whatever brightness level is chosen from the test book, **the decision has to state explicitly whether the cover is included** — otherwise the cover stays at the old level and will not match the pages behind it.
