@@ -172,7 +172,7 @@ async function generatePageImageV2(referenceBuffer, scenePrompt, attempt = 0) {
   try {
     const imageFile = await toFile(referenceBuffer, "reference.png", { type: "image/png" });
     const resp = await openai.images.edit({
-      model:   "gpt-image-1",
+      model:   "gpt-image-2",
       image:   imageFile,
       prompt:  scenePrompt,
       size:    "1024x1536",
