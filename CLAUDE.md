@@ -238,7 +238,7 @@ Every model this product calls is deprecated. `gpt-image-1` already died on **20
 |---|---|---|---|
 | `gpt-image-2` | **2027-02-10** | `gpt-image-2.6-sunburst` / `-flare` | `server.js:175` (`images.edit` — **the only customer path**, since `USE_IMAGE_EDIT=true` at `:18` makes it the sole route) + `images.generate` at `:2347, :2464, :2656, :2887, :3064, :3116` |
 | `gpt-4o-mini` | **2027-01-14** | `gpt-6-luna` | `server.js:715, :2082, :2229, :2813, :2982` — includes STEP 1 photo analysis and STEP 2 story writing |
-| `gpt-image-1` | 2026-10-23 (gone) | — | `print-pdf/print-pdf-generator.cjs:380, 412, 470, 523` are **retired outpaint/square paths** — dead code, leave dead. `:1066` is live. |
+| `gpt-image-1` | 2026-10-23 (gone) | — | `print-pdf/print-pdf-generator.cjs:380, 412, 470, 523, 1066` — **all five are dead, leave them dead.** `:1066` sits in `generateWideSpreadImage` (`:1025`), which `grep` finds **zero** call sites for: the only occurrence of the name in the whole repo is its own declaration. **The print track makes no OpenAI calls at all** — its only paid call is Replicate, in `upscaleImage` (`:1193`). |
 
 - `gpt-6-luna` is confirmed to accept image input (needed for STEP 1), supports `structured_outputs` (needed for `response_format: json_object`), and is **cheaper** than `gpt-4o-mini` — $0.10/$0.50 vs $0.15/$0.60 per 1M. `temperature` support is NOT confirmed; `:2232` passes `temperature: 0.8`.
 - **Deferred by owner decision (2026-12-01): move 2** — a single `IMAGE_MODEL` env-var constant replacing the seven hardcoded image-model strings, so the next shutdown is an env change in Railway, not a code deploy. Revisit only if continuing after 2027-01-10.
