@@ -262,6 +262,23 @@ var pagesWrap     = document.getElementById("pagesWrap");
 var payBtn        = document.getElementById("payBtn");
 var stillGen      = document.getElementById("stillGen");
 
+// Private local mode: the store is closed, so there is no checkout to send
+// anyone to. The server reports the flag; until it answers we keep the old
+// checkout behaviour, so a failed fetch can never block the button.
+var privateMode = false;
+fetch(API_BASE + "/api/public-config")
+  .then(function(r){ return r.json(); })
+  .then(function(cfg){
+    privateMode = cfg.privateMode === true;
+    if (privateMode && payBtn && !payBtn.disabled) payBtn.textContent = payBtnLabel();
+  })
+  .catch(function(e){ console.warn("public-config fetch failed:", e); });
+
+function payBtnLabel() {
+  if (privateMode) return "פתח את הספר";
+  return typeof i18nT === 'function' ? i18nT('continueToCheckout') : 'Continue to Checkout';
+}
+
 // i18n with a guaranteed Hebrew fallback. i18nT returns the key itself when a
 // string is missing, which would print "genCover" at the customer; this keeps
 // real words on screen no matter what the dictionary contains.
@@ -339,6 +356,10 @@ function updatePageImg(i, src) {
 }
 
 payBtn && payBtn.addEventListener("click", function() {
+  if (privateMode) {
+    window.location.href = "delivery.html?bookId=" + encodeURIComponent(bookId);
+    return;
+  }
   // Analytics: begin checkout
   if (typeof gtag === 'function') gtag('event', 'begin_checkout');
   if (typeof ttq !== 'undefined') ttq.track('AddToCart', { content_name: 'book', value: 89, currency: 'ILS' });
@@ -434,7 +455,7 @@ async function pollBook() {
         payBtn.disabled = false;
         payBtn.style.opacity = '1';
         payBtn.style.cursor = 'pointer';
-        payBtn.textContent = typeof i18nT === 'function' ? i18nT('continueToCheckout') : 'Continue to Checkout';
+        payBtn.textContent = payBtnLabel();
         // Analytics: preview ready (cover loaded for the first time)
         if (typeof gtag === 'function') gtag('event', 'preview_ready', { content_type: 'preview' });
         if (typeof ttq !== 'undefined') ttq.track('ViewContent', { content_type: 'preview', content_name: 'book_preview' });
@@ -473,13 +494,13 @@ async function pollBook() {
         payBtn.disabled = false;
         payBtn.style.opacity = '1';
         payBtn.style.cursor = 'pointer';
-        payBtn.textContent = typeof i18nT === 'function' ? i18nT('continueToCheckout') : 'Continue to Checkout';
+        payBtn.textContent = payBtnLabel();
       } else if (d3.book && d3.book.generatedBook) {
         // Story exists but no cover yet — still let them proceed
         payBtn.disabled = false;
         payBtn.style.opacity = '1';
         payBtn.style.cursor = 'pointer';
-        payBtn.textContent = typeof i18nT === 'function' ? i18nT('continueToCheckout') : 'Continue to Checkout';
+        payBtn.textContent = payBtnLabel();
       }
     } catch(e) {}
   }

@@ -17,6 +17,17 @@ import { scoreImagePrompts } from "./composition-gate.js";
 // Set to false to revert to the old text-to-image pipeline.
 const USE_IMAGE_EDIT = true;
 
+// ── Private local mode ───────────────────────────────────────────────────────
+// The business closed on 2026-12-01: no Shopify, no webhook, no checkout. With
+// PRIVATE_MODE=true every book reads back as purchased, so the viewer, the
+// reader and the PDF open without a payment that can no longer happen.
+//
+// This is a READ-path flag only. It never writes purchase_unlocked to the
+// database, so unsetting the env var restores the real paid/unpaid state of
+// every row exactly as it was.
+const PRIVATE_MODE = process.env.PRIVATE_MODE === "true";
+if (PRIVATE_MODE) console.log("PRIVATE_MODE=true — every book opens without payment (read-path only, nothing is written)");
+
 const app = express();
 app.use(cors());
 
@@ -420,7 +431,9 @@ function dbRowToBook(row) {
     selectedFormat:   row.selected_format   || "digital",
     selectedPrice:    row.selected_price    || 39,
     paymentStatus:    row.payment_status    || "pending",
-    purchaseUnlocked: row.purchase_unlocked === true,
+    // PRIVATE_MODE opens every book here, on the way out of the database. The
+    // stored column is never touched — see the flag's definition at the top.
+    purchaseUnlocked: PRIVATE_MODE || row.purchase_unlocked === true,
     stripeSessionId:  row.stripe_session_id || null,
     createdAt:        row.created_at        || null,
     updatedAt:        row.updated_at        || null
@@ -694,6 +707,7 @@ const SHOPIFY_VARIANT_PRINTED = process.env.SHOPIFY_VARIANT_PRINTED || "";
 const SHOPIFY_VARIANT_BUNDLE  = process.env.SHOPIFY_VARIANT_BUNDLE  || "";
 app.get("/api/public-config", (req, res) => {
   res.json({
+    privateMode: PRIVATE_MODE,
     shopifyStore: SHOPIFY_STORE_URL,
     variants: {
       digital: SHOPIFY_VARIANT_DIGITAL,
@@ -2565,7 +2579,12 @@ app.post("/api/books/:bookId/generate-full", async (req, res) => {
         console.log(`generate-full [${bookId}]: STEP 5 — purchaseUnlocked=${completedBook?.purchaseUnlocked}, email=${completedBook?.customerEmail || "none"}`);
         // Only send if book was paid (user might not have paid yet — that's ok,
         // email will be triggered again by LemonSqueezy webhook when they do pay)
-        if (completedBook?.purchaseUnlocked && completedBook?.customerEmail) {
+        if (PRIVATE_MODE) {
+          // PRIVATE_MODE makes purchaseUnlocked true for every book, which would
+          // otherwise send a "your book is ready" mail to yourself on every run —
+          // through a Resend key that no longer exists. Open the book directly.
+          console.log(`generate-full [${bookId}]: STEP 5 — PRIVATE_MODE, skipping the book ready email`);
+        } else if (completedBook?.purchaseUnlocked && completedBook?.customerEmail) {
           console.log(`generate-full [${bookId}]: STEP 5 — calling sendBookReadyEmail...`);
           await sendBookReadyEmail(completedBook);
           console.log(`generate-full [${bookId}]: STEP 5 — sendBookReadyEmail sent ✅`);
