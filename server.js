@@ -64,7 +64,24 @@ const IDENTITY_POINTER =
   "photograph alone — never from a written description of hair, eyes, skin, " +
   "face or age.";
 
-// STYLE_LOCK strings — exact wording from brief. Do not soften/change.
+// ── Rules shared by every style ─────────────────────────────────────────────
+// These used to be copy-pasted into each STYLE_LOCK entry (NO_TEXT) or missing
+// from all of them (IDENTITY_RULE). They are properties of the product, not of
+// any one style, so they live here once and buildStyleLock() appends them to
+// whichever style the customer chose. A style can no longer be added that
+// quietly lacks one.
+const NO_TEXT =
+  " Absolutely NO text, NO letters, NO words, NO writing, NO signs with writing, NO labels, NO logos anywhere in the illustration. Any signs, books or papers in the scene must be blank.";
+
+// Owner addition 2026-12-02 (LIFEBOOK_SPEC.md §1א): identity is the child's, not
+// the photographed moment. Without this the model copied the crumbs, the stain
+// and the exact momentary expression out of the reference and onto every page.
+const IDENTITY_RULE =
+  " Identity, not the photographed moment: take from the reference only the child's lasting features — face, eyes, hair, skin tone, apparent age, and permanent identifying marks such as freckles, dimples or a mole. Do NOT copy anything temporary from the reference: no food, no crumbs, no smudges, no stains on face or clothing, and not the momentary facial expression. The clothing is chosen by the scene, never copied from the reference.";
+
+// STYLE_LOCK strings — approved by the owner's eye, 2026-12-02, against the
+// reference photo and the fictional stand-in at 1024×1536. Do not soften or
+// change. Each entry is the STYLE ONLY; the shared rules above are appended.
 const STYLE_LOCK = {
   watercolor:
     "A soft watercolor children's storybook illustration, gentle hand-painted " +
@@ -72,8 +89,7 @@ const STYLE_LOCK = {
     "character design. Keep the child's face, age, features and identity " +
     "exactly as in the reference photo, and keep them consistent and identical " +
     "across every illustration in the book. Hand-painted watercolor look, " +
-    "NOT 3D, NOT photorealistic, NOT a photo." +
-    " Absolutely NO text, NO letters, NO words, NO writing, NO signs with writing, NO labels, NO logos anywhere in the illustration. Any signs, books or papers in the scene must be blank.",
+    "NOT 3D, NOT photorealistic, NOT a photo.",
   soft3d:
     // Opens on the SCENE, not on the child. "Transform this into a character"
     // read as an instruction to convert the reference portrait into a figure,
@@ -81,28 +97,58 @@ const STYLE_LOCK = {
     // framing the story asked for. Measured on a 12-page test book against an
     // otherwise identical control: framing compliance 8/12 → 9/12, with no
     // change to character identity. See LIFEBOOK_SPEC.md §3 "היסטוריה".
+    //
+    // The "stylised animated-character proportions" sentence is the 2026-12-02
+    // addition (pilot arm "pixar B", chosen by eye over A and C). A was the live
+    // string and rendered a near-photographic child in a 3D-lit room; the
+    // proportions sentence is what makes it read as a drawn character. Arm C,
+    // which also removed the lens cues, was rejected. Note that the lens cues
+    // kept here — "cinematic studio lighting", "depth of field" — are the exact
+    // suspects in the open print-brightness card; the test book measures them.
     "Illustrate the scene described below as a frame from a high-quality 3D animated movie. " +
     "The child described in the reference appears within the scene; the scene, not the child, " +
     "decides the framing. " +
     "Glossy smooth 3D surfaces, big expressive eyes, soft cinematic studio lighting, " +
     "subsurface scattering on the skin, depth of field, looks like a frame from a " +
-    "high-quality animated movie. NOT a painting, NOT watercolor, NOT a photo. " +
-    "Keep the child's facial identity, features and hairstyle from the reference." +
-    " Absolutely NO text, NO letters, NO words, NO writing, NO signs with writing, NO labels, NO logos anywhere in the illustration. Any signs, books or papers in the scene must be blank.",
+    "high-quality animated movie. " +
+    "Stylised animated-character proportions: the head is noticeably larger relative to the " +
+    "body than in life, rounded soft forms, short limbs, and large glossy reflective eyes with " +
+    "visible highlights — a drawn animated character, not a real child. " +
+    "NOT a painting, NOT watercolor, NOT a photo. " +
+    "Keep the child's facial identity, features and hairstyle from the reference.",
   fantasy:
     "A magical fantasy children\u0027s storybook illustration, enchanted glowing atmosphere, " +
     "sparkles and soft golden light, rich jewel-tone colors, dreamy painterly rendering, " +
     "consistent character design. Keep the child\u0027s face, age, features and identity " +
     "exactly as in the reference photo, identical across every illustration. " +
-    "NOT 3D render, NOT photorealistic, NOT a photo." +
-    " Absolutely NO text, NO letters, NO words, NO writing, NO signs with writing, NO labels, NO logos anywhere in the illustration. Any signs, books or papers in the scene must be blank.",
+    "NOT 3D render, NOT photorealistic, NOT a photo.",
   scandi:
+    // Version 2, approved by eye 2026-12-02. Version 1 ended "keep the child's
+    // face exactly as in the reference photo", and the model obeyed that over
+    // the style: a photographically rendered face sat inside a flat minimal
+    // scene, and the style was only on the background. The ruling: the STYLE
+    // decides how the face is drawn, the REFERENCE decides which child it is.
     "A minimal Scandinavian children\u0027s book illustration, clean simple shapes, soft muted " +
     "pastel palette, generous white space, flat gentle textures, subtle grain, modern nordic " +
-    "picture-book style, consistent character design. Keep the child\u0027s face, age, features " +
-    "and identity exactly as in the reference photo, identical across every illustration. " +
-    "NOT 3D, NOT photorealistic, NOT a photo." +
-    " Absolutely NO text, NO letters, NO words, NO writing, NO signs with writing, NO labels, NO logos anywhere in the illustration. Any signs, books or papers in the scene must be blank.",
+    "picture-book style, consistent character design. " +
+    "Draw the child\u0027s face in this same simple minimal style: simplified features, flat " +
+    "gentle shading, NO photographic rendering of the face, NO realistic skin detail. " +
+    "Within that simple style the child must still be recognised immediately as the child in " +
+    "the reference — same hair colour, texture, length and style, same skin tone, same overall " +
+    "face shape and the same apparent age. The style decides how the face is drawn; the " +
+    "reference decides which child it is. NOT 3D, NOT photorealistic, NOT a photo.",
+  // Fifth style, new 2026-12-02 — "בדיוק כמו בתמונה" on the site. The one style
+  // where the likeness itself is the point. It is still an illustration, not a
+  // retouched snapshot: the world around the child stays a storybook world,
+  // which is the line between this and a photo print.
+  truetophoto:
+    "A lifelike, near-photographic children\u0027s storybook illustration. Render the child with " +
+    "true-to-life detail and a likeness faithful to the reference — natural skin, natural hair " +
+    "texture, fine realistic detail — lit by soft, gentle, flattering light in a warm colour " +
+    "palette. The world around the child is a children\u0027s-book world: magical, richly " +
+    "detailed, storybook set design with depth and atmosphere — NOT an everyday snapshot, NOT a " +
+    "casual phone picture, NOT a studio portrait. Keep the child\u0027s face, age, features and " +
+    "identity exactly as in the reference photo, identical across every illustration.",
 };
 
 // ── Language separation ─────────────────────────────────────────────────────
@@ -139,12 +185,18 @@ const STYLE_NAME_MAP = {
   "fantasy": "fantasy",
   "minimal scandinavian": "scandi",
   "scandi": "scandi",
+  // The wizard sends the Hebrew name for the fifth style, since it has no
+  // English product name — it is the only style named in Hebrew only.
+  "true to photo": "truetophoto",
+  "truetophoto": "truetophoto",
+  "\u05d1\u05d3\u05d9\u05d5\u05e7 \u05db\u05de\u05d5 \u05d1\u05ea\u05de\u05d5\u05e0\u05d4": "truetophoto",
 };
 
 function buildStyleLock(illustrationStyleKey) {
   const raw = (illustrationStyleKey || "").toLowerCase().trim();
   const key = STYLE_NAME_MAP[raw] || raw;
-  return STYLE_LOCK[key] || STYLE_LOCK.watercolor;
+  const style = STYLE_LOCK[key] || STYLE_LOCK.watercolor;
+  return `${style}${NO_TEXT}${IDENTITY_RULE}`;
 }
 
 // Replace words that tend to trigger the safety filter on child images
@@ -216,6 +268,7 @@ const STYLE_DESCRIPTIONS = {
   soft3d:     "soft 3D rendered children's illustration, modern animated film style, rounded friendly character, large expressive eyes, warm cinematic lighting, smooth volumes, gentle colors",
   fantasy:    "magical fantasy children's illustration, enchanted glowing atmosphere, sparkles and soft golden light, rich jewel-tone colors, dreamy painterly rendering",
   scandi:     "minimal Scandinavian children's illustration, clean simple shapes, soft muted pastel palette, generous white space, flat gentle textures, modern nordic picture-book style",
+  truetophoto: "lifelike, near-photographic children's storybook illustration, true-to-life detail, soft gentle flattering light, warm colour palette, magical richly detailed storybook world around the child",
 };
 function resolveStyle(raw) {
   const norm = (raw || "").toLowerCase().trim();

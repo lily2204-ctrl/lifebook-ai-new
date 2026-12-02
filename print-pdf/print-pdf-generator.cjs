@@ -238,6 +238,17 @@ const OUTPAINT_COVER_CENTERED_PROMPT =
 // Covers every style the wizard offers, one-for-one:
 //   Soft Storybook → watercolor · Pixar 3D → soft3d
 //   Magical Fantasy → fantasy · Minimal Scandinavian → scandi
+//   בדיוק כמו בתמונה → truetophoto
+//
+// ⚠️ THIS BLOCK IS CURRENTLY INACTIVE, and is kept in step with server.js only so
+// it cannot rot into a contradiction. buildWideSpreadStyleLock() feeds exactly
+// two places: the one log line in printVerificationSummary(), and
+// generateWideSpreadImage(), which is DEFINED BUT NEVER CALLED — the print track
+// reuses the digital illustrations and generates nothing (STEP 2.5 comment,
+// "Option 2: illustrations come from the digital book — NO paid generation").
+// If that function is ever revived, note that its prompt also interpolates
+// characterPromptCore, a field server.js stopped writing on 2026-12-02 under law
+// 1.3; reviving it as written would describe the child in words again.
 const WIDE_SPREAD_STYLE_LOCKS = {
   watercolor:
     'Soft Storybook watercolor illustration style: gentle hand-painted watercolor textures, ' +
@@ -246,13 +257,21 @@ const WIDE_SPREAD_STYLE_LOCKS = {
   soft3d:
     'Pixar-style 3D rendered animation: glossy smooth 3D surfaces, big expressive eyes, ' +
     'soft cinematic studio lighting, subsurface scattering on the skin, depth of field, ' +
+    'stylised animated-character proportions — head noticeably larger relative to the body than in life, ' +
+    'rounded soft forms, short limbs, large glossy reflective eyes with visible highlights — ' +
     'looks like a frame from a high-quality animated movie. NOT a painting, NOT watercolor, NOT a photo.',
   fantasy:
     'Magical fantasy storybook illustration style: enchanted glowing atmosphere, sparkles and soft golden light, ' +
     'rich jewel-tone colors, dreamy painterly rendering, wonder and warmth. NOT 3D render, NOT photorealistic, NOT a photo.',
   scandi:
     'Minimal Scandinavian picture-book illustration style: clean simple shapes, soft muted pastel palette, ' +
-    'generous open space, flat gentle textures, subtle grain, modern nordic style. NOT 3D, NOT photorealistic, NOT a photo.',
+    'generous open space, flat gentle textures, subtle grain, modern nordic style. ' +
+    'The face is drawn in the same simple minimal style — simplified features, flat gentle shading, ' +
+    'no photographic rendering of the face. NOT 3D, NOT photorealistic, NOT a photo.',
+  truetophoto:
+    'Lifelike, near-photographic children\u2019s storybook illustration style: true-to-life detail, ' +
+    'natural skin and hair texture, soft gentle flattering light, warm colour palette, ' +
+    'set in a magical richly detailed storybook world — NOT an everyday snapshot, NOT a studio portrait.',
 };
 
 // Mirrors server.js STYLE_NAME_MAP exactly — customer-facing name → lock key.
@@ -265,6 +284,9 @@ const PRINT_STYLE_NAME_MAP = {
   'fantasy': 'fantasy',
   'minimal scandinavian': 'scandi',
   'scandi': 'scandi',
+  'true to photo': 'truetophoto',
+  'truetophoto': 'truetophoto',
+  '\u05d1\u05d3\u05d9\u05d5\u05e7 \u05db\u05de\u05d5 \u05d1\u05ea\u05de\u05d5\u05e0\u05d4': 'truetophoto',
 };
 
 /**
