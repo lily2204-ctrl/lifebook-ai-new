@@ -12,10 +12,19 @@ import bcrypt from "bcryptjs";
 import jwt    from "jsonwebtoken";
 import { scoreImagePrompts } from "./composition-gate.js";
 
-// ── Feature flag: image-to-image identity pipeline ───────────────────────────
-// Set to true to use openai.images.edit (identity-preserving) instead of .generate.
-// Set to false to revert to the old text-to-image pipeline.
-const USE_IMAGE_EDIT = true;
+// ── Image model ──────────────────────────────────────────────────────────────
+// Supreme illustration law 1 (LIFEBOOK_SPEC.md §1א): every illustration of the
+// child is produced by images.edit from the reference photo. There is no flag
+// to turn that off — a switch that can disable it IS the violation — so the old
+// USE_IMAGE_EDIT feature flag and the whole text-to-image pipeline are gone.
+//
+// One setting, one call site. After the law-1.2 cleanup this is the only image
+// model reference left in this file.
+//
+// OPEN TASK: gpt-image-2.6 has no dated snapshot yet (only 2.5 has
+// -2026-09-08). Pin a dated version here the day one ships, so a silent
+// upstream change cannot alter identity or aspect ratio under our feet.
+const IMAGE_MODEL = process.env.OPENAI_IMAGE_MODEL || "gpt-image-2.6-sunburst";
 
 const app = express();
 app.use(cors());
@@ -172,7 +181,7 @@ async function generatePageImageV2(referenceBuffer, scenePrompt, attempt = 0) {
   try {
     const imageFile = await toFile(referenceBuffer, "reference.png", { type: "image/png" });
     const resp = await openai.images.edit({
-      model:   "gpt-image-1",
+      model:   IMAGE_MODEL,
       image:   imageFile,
       prompt:  scenePrompt,
       size:    "1024x1536",
@@ -531,6 +540,75 @@ async function updateBookField(bookId, patch) {
     .update(dbPatch)
     .eq("book_id", bookId);
   if (error) throw error;
+}
+
+// ─── Generation status — supreme illustration law 1.2 ───────────────────────
+// A book is "complete" only when every illustration exists, cover included.
+// Replaces fixed-bug #48, which tolerated up to 2 missing images and emailed
+// the book as ready anyway (owner ruling 2026-12-02: a book without all its
+// illustrations is a failed book).
+//
+// The status lives INSIDE the existing generated_book JSONB — no new column.
+// Reasons: Supabase is on the free plan and no migration is wanted; and
+// generatedBook already reaches the frontend through GET /api/books/:id, so
+// delivery.html can show the customer a respectful message with no new API.
+// Keys written: generationStatus ("complete" | "failed"), failedPages (array
+// of page indexes, plus the string "cover"), generationFailedAt (ISO).
+async function setGenerationStatus(bookId, generatedBook, patch) {
+  const next = { ...(generatedBook || {}), ...patch };
+  await updateBookField(bookId, { generatedBook: next });
+  return next;
+}
+
+// A failed book must be impossible to miss. In private local mode there is no
+// admin station and no paid alerting vendor, so "loud" means two things: a
+// delimited block in the log that no eye scrolls past, and the row the
+// monitoring tool reads (tools/book-monitor.cjs reads generationStatus).
+// If a Resend key happens to be configured, the owner also gets a mail — but
+// the log block is the guarantee, not the mail.
+// The one place that answers "may this book be sent to the customer?".
+// All four payment webhooks used to answer it themselves with
+// `readyCount >= pages.length - 2`, i.e. a book missing up to 2 illustrations
+// was emailed as ready (fixed-bug #48). Under law 1.2 that is a failed book, so
+// the threshold is gone: every page image AND the cover must exist.
+function missingIllustrations(book) {
+  const pages  = book?.generatedBook?.pages || [];
+  const images = book?.fullImages || [];
+  const missing = [];
+  if (!book?.coverImage) missing.push("cover");
+  for (let i = 0; i < pages.length; i++) if (!images[i]) missing.push(i);
+  if (!pages.length) missing.push("story");
+  return missing;
+}
+
+async function alertOwnerBookFailed(bookId, childName, missing, reason) {
+  const lines = [
+    `bookId      ${bookId}`,
+    `child       ${childName || "(unknown)"}`,
+    `missing     ${missing.length ? missing.join(", ") : "(none listed)"}`,
+    `reason      ${reason}`,
+    `time        ${new Date().toISOString()}`,
+    `regenerate  POST /api/books/${bookId}/regenerate-page  { "pageIndex": <n> }   (or "cover")`,
+  ];
+  console.error(
+    `\n${"!".repeat(72)}\n` +
+    `!!  BOOK GENERATION FAILED — illustrations missing (law 1.2)\n` +
+    lines.map(l => `!!  ${l}`).join("\n") +
+    `\n${"!".repeat(72)}\n`
+  );
+  // new Resend() succeeds without a key, so the key itself is the real guard.
+  const ownerEmail = process.env.ADMIN_EMAIL;
+  if (!process.env.RESEND_API_KEY || !ownerEmail) return;
+  try {
+    await resend.emails.send({
+      from: "Lifebook <lifebooks@lifebooksil.com>",
+      to: ownerEmail,
+      subject: `❌ ספר נכשל — חסרים איורים — ${childName || bookId.substring(0, 8)}`,
+      text: `הפקת הספר נכשלה. חסרים איורים, ולכן הספר לא נשלח ללקוחה.\n\n${lines.join("\n")}\n`,
+    });
+  } catch (err) {
+    console.error(`alertOwnerBookFailed [${bookId}]: owner email failed: ${err.message}`);
+  }
 }
 
 // ─── print_orders DB helpers ────────────────────────────────────────────────
@@ -1611,22 +1689,18 @@ app.post("/webhooks/lemonsqueezy", async (req, res) => {
       await sendPaymentConfirmationEmail(paidBook);
       console.log(`[LS Webhook] payment confirmation email sent to: ${paidBook.customerEmail || "(no email)"}`);
 
-      // BUG FIX: allDone was too strict — required ALL images, so if even 1 page image
-      // failed all retries (returning null), allDone=false and email was never sent even
-      // though generation was complete. Now allow up to 2 image failures (10/12 pages).
-      // STEP 5 (generate-full) handles the case where payment arrives before generation.
-      const pages      = paidBook.generatedBook?.pages || [];
-      const images     = paidBook.fullImages || [];
-      const readyCount = images.filter(Boolean).length;
-      const threshold  = Math.max(1, pages.length - 2); // allow up to 2 failures
-      const allDone    = pages.length > 0 && readyCount >= threshold;
-      console.log(`[LS Webhook] book ${bookId} — readyCount=${readyCount}/${pages.length}, threshold=${threshold}, allDone=${allDone}`);
-      if (allDone) {
+      // Law 1.2: every illustration must exist, cover included. The old
+      // `pages.length - 2` tolerance (fixed-bug #48) is gone — see
+      // missingIllustrations(). If anything is missing the email is not sent
+      // here; generate-full STEP 5 decides between "ready" and "failed".
+      const missing = missingIllustrations(paidBook);
+      console.log(`[LS Webhook] book ${bookId} — missing=${missing.length ? missing.join(",") : "nothing"}`);
+      if (!missing.length) {
         console.log(`[LS Webhook] book ${bookId} was complete at payment time — sending book ready email`);
         await sendBookReadyEmail(paidBook);
         console.log(`[LS Webhook] book ready email sent ✅`);
       } else {
-        console.log(`[LS Webhook] book ${bookId} generation still in progress (${readyCount}/${pages.length} images ready, need ${threshold}) — book ready email will be sent by generate-full STEP 5`);
+        console.log(`[LS Webhook] book ${bookId} not complete (missing ${missing.join(",")}) — book ready email will be sent by generate-full STEP 5 if it finishes`);
       }
     } catch (err) {
       console.error("[LS Webhook] processing failed:", err.message, err.stack);
@@ -1826,15 +1900,14 @@ app.post("/webhooks/shopify", async (req, res) => {
           await sendPaymentConfirmationEmail(paidBook);
           console.log(`[Shopify Webhook] payment confirmation email sent`);
 
-          const pages      = paidBook.generatedBook?.pages || [];
-          const images     = paidBook.fullImages || [];
-          const readyCount = images.filter(Boolean).length;
-          const threshold  = Math.max(1, pages.length - 2);
-          const allDone    = pages.length > 0 && readyCount >= threshold;
-          console.log(`[Shopify Webhook] readyCount=${readyCount}/${pages.length}, allDone=${allDone}`);
-          if (allDone) {
+          // Law 1.2 — all illustrations or nothing. See missingIllustrations().
+          const missing = missingIllustrations(paidBook);
+          console.log(`[Shopify Webhook] missing=${missing.length ? missing.join(",") : "nothing"}`);
+          if (!missing.length) {
             await sendBookReadyEmail(paidBook);
             console.log(`[Shopify Webhook] book ready email sent`);
+          } else {
+            console.log(`[Shopify Webhook] book ${bookId} not complete — ready email left to generate-full STEP 5`);
           }
         }
       } else {
@@ -1906,14 +1979,11 @@ app.post("/webhooks/gumroad", express.urlencoded({ extended: false, limit: "25mb
       await sendPaymentConfirmationEmail(paidBook);
       console.log(`[Gumroad Webhook] payment confirmation email sent to: ${paidBook.customerEmail || "(no email)"}`);
 
-      const pages      = paidBook.generatedBook?.pages || [];
-      const images     = paidBook.fullImages || [];
-      const readyCount = images.filter(Boolean).length;
-      const threshold  = Math.max(1, pages.length - 2);
-      const allDone    = pages.length > 0 && readyCount >= threshold;
-      console.log(`[Gumroad Webhook] book ${bookId} — readyCount=${readyCount}/${pages.length}, threshold=${threshold}, allDone=${allDone}`);
+      // Law 1.2 — all illustrations or nothing. See missingIllustrations().
+      const missing = missingIllustrations(paidBook);
+      console.log(`[Gumroad Webhook] book ${bookId} — missing=${missing.length ? missing.join(",") : "nothing"}`);
 
-      if (allDone) {
+      if (!missing.length) {
         console.log(`[Gumroad Webhook] book ${bookId} was complete at payment time — sending book ready email`);
         await sendBookReadyEmail(paidBook);
         console.log(`[Gumroad Webhook] book ready email sent ✅`);
@@ -1939,11 +2009,9 @@ app.post("/api/books/:bookId/unlock", async (req, res) => {
       const unlockedBook = await getBook(req.params.bookId);
       // Send payment confirmation
       await sendPaymentConfirmationEmail(unlockedBook);
-      // If book already fully generated, also send book ready email
-      const pages   = unlockedBook?.generatedBook?.pages || [];
-      const images  = unlockedBook?.fullImages || [];
-      const allDone = pages.length > 0 && images.filter(Boolean).length >= pages.length;
-      if (allDone) {
+      // If book already fully generated, also send book ready email.
+      // Law 1.2 — cover counts too. See missingIllustrations().
+      if (!missingIllustrations(unlockedBook).length) {
         await sendBookReadyEmail(unlockedBook);
         console.log(`Unlock: both emails sent to ${unlockedBook?.customerEmail}`);
       } else {
@@ -2046,14 +2114,17 @@ async function buildTemplateStoryPrompt(templateSlug, inputs, characterSummary, 
 }
 
 // ─── Generate Full Book (story + cover + images) — fires in background ────────
-app.post("/api/books/:bookId/generate-full", async (req, res) => {
-  const bookId = req.params.bookId;
-
-  // Respond immediately so crop.js can redirect to preview
-  res.json({ status: "ok", message: "Generation started in background" });
-
-  // Run everything async — errors are caught and saved to DB
-  (async () => {
+// The whole generation run, as a named function rather than an anonymous IIFE
+// inside the route. Two callers need the identical code: the customer route
+// below, and the single-page regeneration route (law 1.2 — a page that failed
+// must be reproducible without rebuilding the book). The run is already
+// resume-safe — STEP 1 is skipped when characterReference exists, STEP 2 when
+// the story exists, and every illustration slot that is already filled is
+// skipped — so clearing one slot and calling this again regenerates exactly
+// that one illustration, through the same prompts and the same laws.
+// (Body indentation is unchanged from the IIFE on purpose, so the diff shows
+// the move and nothing else.)
+async function runBookGeneration(bookId, opts = {}) {
     try {
       const book = await getBook(bookId);
       if (!book) { console.error("generate-full: book not found", bookId); return; }
@@ -2133,10 +2204,10 @@ app.post("/api/books/:bookId/generate-full", async (req, res) => {
       // ── STEP 2: Generate story text ───────────────────────────────────────────
       if (!book.generatedBook?.pages?.length) {
 
-        // Determine mode from request body (default: custom — no existing behaviour changes)
-        let mode             = req.body?.mode            || 'custom';
-        const templateSlug   = req.body?.templateSlug    || null;
-        templateInputs       = req.body?.templateInputs  || {};
+        // Determine mode from the caller's options (default: custom — no existing behaviour changes)
+        let mode             = opts.mode            || 'custom';
+        const templateSlug   = opts.templateSlug    || null;
+        templateInputs       = opts.templateInputs  || {};
 
         let storyPrompt;
 
@@ -2293,60 +2364,26 @@ app.post("/api/books/:bookId/generate-full", async (req, res) => {
       const fullImages     = [...existingImages];
       while (fullImages.length < pages.length) fullImages.push(null);
 
-      // ── Load reference image for image-edit pipeline ──────────────────────
-      // referenceBuffer is set once and reused for every page (same original photo).
-      // If loading fails → fallback to text-to-image with a clear warning.
-      let referenceBuffer = null;
-      if (USE_IMAGE_EDIT && croppedPhoto) {
-        try {
-          const refRes = await fetch(croppedPhoto);
-          if (!refRes.ok) throw new Error(`HTTP ${refRes.status}`);
-          const arrBuf = await refRes.arrayBuffer();
-          referenceBuffer = Buffer.from(arrBuf);
-          const refSource = croppedPhoto === book.croppedPhoto ? "croppedPhoto" : "originalPhoto";
-          console.log(`generate-full [${bookId}]: referenceBuffer loaded — source=${refSource} url=${croppedPhoto?.substring(0,80)} size=${referenceBuffer.length} bytes`);
-        } catch (refErr) {
-          console.warn(`generate-full [${bookId}]: ⚠️ FALLBACK — could not load reference photo (${refErr.message}). Falling back to text-to-image (no face identity). Book will still be generated.`);
-          referenceBuffer = null;
-        }
+      // ── Load the reference photo — law 1.1/1.2, no route without it ───────
+      // referenceBuffer is set once and reused for every page and the cover.
+      // There is deliberately NO fallback. A book whose reference photo cannot
+      // be loaded is a book whose child cannot be recognised, so it fails here,
+      // loudly, instead of quietly producing a stranger.
+      if (!croppedPhoto) {
+        throw new Error("no reference photo on the book record (croppedPhoto and originalPhoto are both empty) — cannot generate any illustration");
+      }
+      let referenceBuffer;
+      {
+        const refRes = await fetch(croppedPhoto);
+        if (!refRes.ok) throw new Error(`could not download the reference photo (HTTP ${refRes.status}) from ${croppedPhoto?.substring(0,120)}`);
+        referenceBuffer = Buffer.from(await refRes.arrayBuffer());
+        if (!referenceBuffer.length) throw new Error("the reference photo downloaded as 0 bytes");
+        const refSource = croppedPhoto === book.croppedPhoto ? "croppedPhoto" : "originalPhoto";
+        console.log(`generate-full [${bookId}]: referenceBuffer loaded — source=${refSource} url=${croppedPhoto?.substring(0,80)} size=${referenceBuffer.length} bytes`);
       }
 
       // Build STYLE_LOCK once — same string prepended to every page prompt
-      const styleLock = (USE_IMAGE_EDIT && referenceBuffer) ? buildStyleLock(illustrationStyle) : null;
-
-      const useEditPipeline = USE_IMAGE_EDIT && referenceBuffer !== null;
-
-      // ── V2 retry wrapper (image-edit) — 180s timeout, 2 retries ─────────
-      async function generatePageImageWithRetryV2(scenePrompt) {
-        const MAX_RETRIES = 2;
-        const TIMEOUT_MS  = 180000;
-        for (let attempt = 1; attempt <= MAX_RETRIES + 1; attempt++) {
-          try {
-            const result = await Promise.race([
-              generatePageImageV2(referenceBuffer, scenePrompt),
-              new Promise((_, reject) =>
-                setTimeout(() => reject(new Error(`image-edit timed out after 180s`)), TIMEOUT_MS)
-              )
-            ]);
-            return await normalizeImageToBase64(result?.data?.[0]);
-          } catch (err) {
-            console.warn(`generate-full [${bookId}]: image-edit attempt ${attempt} failed: ${err.message}`);
-            if (attempt <= MAX_RETRIES) {
-              await new Promise(r => setTimeout(r, 3000));
-            }
-          }
-        }
-        console.error(`generate-full [${bookId}]: image-edit — all attempts failed, skipping (null)`);
-        return null;
-      }
-
-      // ── Old text-to-image function (unchanged, used when useEditPipeline=false) ──
-      async function generatePageImage(pageIndex) {
-        const page = pages[pageIndex];
-        const imgPrompt = `Create a premium children's storybook illustration.\n\nIllustration style: ${safeStyle}\n\nCharacter consistency:\n${sanitizeBrandTerms(promptCore)}\n\nScene:\n${sanitizeImagePrompt(page.imagePrompt || "")}\n\nRules:\n- same child identity in this scene as in all other illustrations\n- same face structure, hair color, skin tone, and eye color — no variation\n- warm magical storybook aesthetic\n- compose the frame freely — the scene may use the full height of the portrait; there is no reserved empty area and no crop to protect against\n- every character's full head, hair, and shoulders visible with clear space above — never cropped at the top\n- NO text, letters, words, numbers, or writing of any kind rendered inside the image\n- NO captions, labels, titles, or speech bubbles\n- no watermark\n- elegant composition\n- no logos\n- no brand names\n- no copyrighted costume emblems`;
-        const imgResp = await openai.images.generate({ model: "gpt-image-2", prompt: imgPrompt, size: "1024x1536", quality: "high" });
-        return await normalizeImageToBase64(imgResp?.data?.[0]);
-      }
+      const styleLock = buildStyleLock(illustrationStyle);
 
       // Hebrew role → bible key mapping
       const HEBREW_ROLE_MAP = {
@@ -2396,32 +2433,33 @@ app.post("/api/books/:bookId/generate-full", async (req, res) => {
         return hints.length ? ` Character appearances: ${hints.join(" ")}` : "";
       }
 
-      // ── Unified page generator: picks V2 or V1 based on flag ─────────────
+      // ── Page generator — images.edit from the reference photo, only route ──
       async function generateAnyPage(pageIndex) {
-        if (useEditPipeline) {
-          const scene    = stripBannedNames(sanitizeImagePrompt(pages[pageIndex]?.imagePrompt || ""));
-          const pageText = pages[pageIndex]?.text || "";
-          console.log(`generate-full [${bookId}]: page-${pageIndex} scene: ${scene}`);
+        const scene    = stripBannedNames(sanitizeImagePrompt(pages[pageIndex]?.imagePrompt || ""));
+        const pageText = pages[pageIndex]?.text || "";
+        console.log(`generate-full [${bookId}]: page-${pageIndex} scene: ${scene}`);
 
-          // character_bible hint (from template) takes priority over generic skinToneHint
-          const bibleHint = buildBibleHint(pageText);
-          const hasFamilyMember = !bibleHint && /\b(father|mother|dad|mom|grandfather|grandmother|grandpa|grandma|brother|sister|parent|family|siblings?)\b/i.test(scene);
-          const skinToneHint = (hasFamilyMember && skinToneDescription && templateSkinToneSource !== "fixed")
-            ? ` Family members share the child's ${skinToneDescription}.`
-            : "";
-          // V2 (image-edit): reference photo is the sole source of child identity — no promptCore text needed.
-          const scenePrompt = `${styleLock} ${scene}${bibleHint || skinToneHint} Portrait orientation. Compose the frame freely — the scene may use the full height of the portrait. Every character's full head, hair, and shoulders visible with clear space above; never cropped at the top. No English text or signs; any visible signage should be blank or in Hebrew. NO text, letters, words, numbers, captions, labels, titles, watermarks, logos, or speech bubbles inside the image.`;
-          // Single attempt here — outer generatePageImageWithRetry provides the retry loop.
-          // Previously called generatePageImageWithRetryV2 which had its own 3-attempt loop,
-          // causing up to 9 total API calls per page and severe speed regression.
-          const resp = await generatePageImageV2(referenceBuffer, scenePrompt);
-          return normalizeImageToBase64(resp?.data?.[0]);
-        }
-        return generatePageImage(pageIndex);
+        // character_bible hint (from template) takes priority over the generic one.
+        const bibleHint = buildBibleHint(pageText);
+        const hasFamilyMember = !bibleHint && /\b(father|mother|dad|mom|grandfather|grandmother|grandpa|grandma|brother|sister|parent|family|siblings?)\b/i.test(scene);
+        // Law 1.3: point at the photo, never describe. The old wording spelled the
+        // child's skin and hair out in words ("Family members share the child's
+        // <skin> and <hair>"), which competes with the reference and causes drift.
+        const skinToneHint = (hasFamilyMember && templateSkinToneSource !== "fixed")
+          ? " Family members share the skin tone and hair colouring of the child in the reference photo."
+          : "";
+        // The reference photo is the sole source of child identity — no promptCore text.
+        const scenePrompt = `${styleLock} ${scene}${bibleHint || skinToneHint} Portrait orientation. Compose the frame freely — the scene may use the full height of the portrait. Every character's full head, hair, and shoulders visible with clear space above; never cropped at the top. No English text or signs; any visible signage should be blank or in Hebrew. NO text, letters, words, numbers, captions, labels, titles, watermarks, logos, or speech bubbles inside the image.`;
+        // Single attempt here — the outer wrapper provides the retry loop.
+        const resp = await generatePageImageV2(referenceBuffer, scenePrompt);
+        return normalizeImageToBase64(resp?.data?.[0]);
       }
 
       // Retry wrapper: up to 2 retries, 180s timeout per attempt.
-      // If all attempts fail, returns null and logs — pipeline continues regardless.
+      // Still returns null on exhaustion so a batch can finish — but under law 1.2
+      // a null is no longer an acceptable outcome. Every null is collected and
+      // handed to the recovery round below, and anything still missing after that
+      // fails the whole book. Nothing is skipped silently.
       async function generatePageImageWithRetry(pageIndex) {
         const MAX_RETRIES = 2;
         const TIMEOUT_MS  = 180000;
@@ -2433,92 +2471,84 @@ app.post("/api/books/:bookId/generate-full", async (req, res) => {
                 setTimeout(() => reject(new Error(`page-${pageIndex} timed out after 180s`)), TIMEOUT_MS)
               )
             ]);
-            return result;
+            if (result) return result;
+            console.warn(`generate-full [${bookId}]: page-${pageIndex} attempt ${attempt} returned no image`);
           } catch (err) {
             console.warn(`generate-full [${bookId}]: page-${pageIndex} attempt ${attempt} failed: ${err.message}`);
-            if (attempt <= MAX_RETRIES) {
-              await new Promise(r => setTimeout(r, 3000));
-            }
           }
+          if (attempt <= MAX_RETRIES) await new Promise(r => setTimeout(r, 3000));
         }
-        console.error(`generate-full [${bookId}]: page-${pageIndex} — all ${MAX_RETRIES + 1} attempts failed, skipping (null)`);
+        console.error(`generate-full [${bookId}]: page-${pageIndex} — all ${MAX_RETRIES + 1} attempts failed`);
         return null;
+      }
+
+      // Save one finished page image: Storage first, base64 in the DB as fallback.
+      // Used by the main batches and by the recovery round, so both store a page
+      // the same way and a recovered page is indistinguishable from a first-pass one.
+      async function savePageImage(pageIndex, base64) {
+        let imgValue = `data:image/jpeg;base64,${base64}`;
+        try {
+          const url = await uploadImageToStorage(bookId, `page-${pageIndex}.jpg`, imgValue);
+          if (url) imgValue = url;
+        } catch (err) {
+          console.warn(`generate-full [${bookId}]: page-${pageIndex} Storage upload failed: ${err.message}`);
+        }
+        fullImages[pageIndex] = imgValue;
+        await updateBookField(bookId, { fullImages: [...fullImages] });
       }
 
       // Log effective style before any scenePrompt is built
       console.log(`generate-full [${bookId}]: effective style → ${safeStyle} → styleLock: ${styleLock?.substring(0,60)}...`);
 
-      // Cover prompt / cover generation
-      let coverGenPromise;
-      if (useEditPipeline) {
-        const coverScene = `The child stands as the hero on the cover of a children's storybook. Magical scene inspired by: ${sanitizeBrandTerms(storyIdea)}. Beautiful cover composition, full portrait, warm magical atmosphere. No character sheet, no multiple poses.`;
-        // V2 (image-edit): reference photo is the sole source of child identity — no promptCore text needed.
-        const coverScenePrompt = `${styleLock} ${coverScene} Portrait orientation. Compose the frame freely — the scene may use the full height of the portrait. The child's full head, hair, and shoulders visible with clear space above; never cropped at the top. No English text or signs; any visible signage should be blank or in Hebrew. NO text, letters, words, numbers, captions, titles, watermarks, logos, or speech bubbles inside the image.`;
-        coverGenPromise = Promise.race([
-          generatePageImageV2(referenceBuffer, coverScenePrompt).then(r => normalizeImageToBase64(r?.data?.[0])),
+      // ── Cover — law 1.1: the cover is an illustration of the child too ──────
+      // It therefore comes from images.edit on the reference photo, exactly like
+      // a page. The old text-to-image cover branch (images.generate from
+      // promptCore words) is deleted: it was the one route in the live pipeline
+      // that could still ship a cover showing a child nobody recognises, and it
+      // broke law 1.3 as well by describing the appearance in words.
+      const coverScene = `The child stands as the hero on the cover of a children's storybook. Magical scene inspired by: ${sanitizeBrandTerms(storyIdea)}. Beautiful cover composition, full portrait, warm magical atmosphere. No character sheet, no multiple poses.`;
+      const coverScenePrompt = `${styleLock} ${coverScene} Portrait orientation. Compose the frame freely — the scene may use the full height of the portrait. The child's full head, hair, and shoulders visible with clear space above; never cropped at the top. No English text or signs; any visible signage should be blank or in Hebrew. NO text, letters, words, numbers, captions, titles, watermarks, logos, or speech bubbles inside the image.`;
+
+      let haveCover = !!bookBeforeImgs.coverImage;
+
+      async function generateCoverImage() {
+        const resp = await Promise.race([
+          generatePageImageV2(referenceBuffer, coverScenePrompt),
           new Promise((_, reject) => setTimeout(() => reject(new Error("cover timed out after 180s")), 180000))
         ]);
-      } else {
-        const coverPrompt = `Create a premium children's storybook COVER illustration.\n\nIllustration style: ${safeStyle}\n\nLOCKED CHILD CHARACTER:\n${sanitizeBrandTerms(promptCore)}\n\nSHORT CHARACTER SUMMARY:\n${sanitizeBrandTerms(characterSummary)}\n\nSTORY DIRECTION:\n${sanitizeBrandTerms(storyIdea)}\n\nRules:\n- create ONE beautiful single cover illustration\n- show the child as the hero in a magical scene\n- magical, premium, warm aesthetic\n- no character sheet, no multiple poses\n- compose the frame freely — the scene may use the full height of the portrait\n- NO text, letters, words, numbers, or writing of any kind rendered inside the image\n- NO captions, titles, subtitles, labels, or book title text on the image\n- no watermark\n- no logos\n- no copyrighted costume emblems`;
-        coverGenPromise = Promise.race([
-          openai.images.generate({ model: "gpt-image-2", prompt: coverPrompt, size: "1024x1536", quality: "high" }),
-          new Promise((_, reject) => setTimeout(() => reject(new Error("cover timed out after 180s")), 180000))
-        ]);
+        return normalizeImageToBase64(resp?.data?.[0]);
+      }
+
+      async function saveCoverImage(base64) {
+        let coverValue = `data:image/jpeg;base64,${base64}`;
+        try {
+          const coverUrl = await uploadImageToStorage(bookId, "cover.jpg", coverValue);
+          if (coverUrl) {
+            coverValue = coverUrl;
+            console.log(`generate-full [${bookId}]: cover uploaded to Storage`);
+          }
+        } catch (err) {
+          console.warn(`generate-full [${bookId}]: cover Storage upload failed, using base64: ${err.message}`);
+        }
+        await updateBookField(bookId, { coverImage: coverValue });
+        haveCover = true;
       }
 
       // Run cover + pages 0 and 1 all at once in parallel
       // Cover gets a 180s timeout; pages use generatePageImageWithRetry (2 retries + 180s each)
       const [coverResult, page0Result, page1Result] = await Promise.allSettled([
-        bookBeforeImgs.coverImage ? Promise.resolve(null) : coverGenPromise,
+        haveCover ? Promise.resolve(null) : generateCoverImage(),
         fullImages[0] ? Promise.resolve(null) : generatePageImageWithRetry(0),
         fullImages[1] ? Promise.resolve(null) : generatePageImageWithRetry(1),
       ]);
 
-      // Save cover — upload to Storage, fall back to base64
-      // V2 pipeline: coverResult.value is already a base64 string (normalizeImageToBase64 called inside the promise)
-      // V1 pipeline: coverResult.value is the raw API response object
       if (coverResult?.status === "fulfilled" && coverResult.value) {
-        const coverBase64 = useEditPipeline
-          ? coverResult.value   // already base64 string from V2
-          : await normalizeImageToBase64(coverResult.value?.data?.[0]);
-        if (coverBase64) {
-          let coverValue = `data:image/jpeg;base64,${coverBase64}`;
-          try {
-            const coverUrl = await uploadImageToStorage(bookId, "cover.jpg", coverValue);
-            if (coverUrl) {
-              coverValue = coverUrl;
-              console.log(`generate-full [${bookId}]: cover uploaded to Storage`);
-            }
-          } catch (err) {
-            console.warn(`generate-full [${bookId}]: cover Storage upload failed, using base64: ${err.message}`);
-          }
-          await updateBookField(bookId, { coverImage: coverValue });
-        }
+        await saveCoverImage(coverResult.value);
+      } else if (!haveCover) {
+        console.warn(`generate-full [${bookId}]: cover first attempt produced nothing — ${coverResult?.reason?.message || "empty response"} (recovery round will retry)`);
       }
-
-      // Save priority pages — upload to Storage, fall back to base64
-      if (page0Result?.status === "fulfilled" && page0Result.value) {
-        let p0value = `data:image/jpeg;base64,${page0Result.value}`;
-        try {
-          const url = await uploadImageToStorage(bookId, "page-0.jpg", p0value);
-          if (url) { p0value = url; console.log(`generate-full [${bookId}]: page-0 uploaded to Storage`); }
-        } catch (err) {
-          console.warn(`generate-full [${bookId}]: page-0 Storage upload failed: ${err.message}`);
-        }
-        fullImages[0] = p0value;
-        await updateBookField(bookId, { fullImages: [...fullImages] });
-      }
-      if (page1Result?.status === "fulfilled" && page1Result.value) {
-        let p1value = `data:image/jpeg;base64,${page1Result.value}`;
-        try {
-          const url = await uploadImageToStorage(bookId, "page-1.jpg", p1value);
-          if (url) { p1value = url; console.log(`generate-full [${bookId}]: page-1 uploaded to Storage`); }
-        } catch (err) {
-          console.warn(`generate-full [${bookId}]: page-1 Storage upload failed: ${err.message}`);
-        }
-        fullImages[1] = p1value;
-        await updateBookField(bookId, { fullImages: [...fullImages] });
-      }
+      if (page0Result?.status === "fulfilled" && page0Result.value) await savePageImage(0, page0Result.value);
+      if (page1Result?.status === "fulfilled" && page1Result.value) await savePageImage(1, page1Result.value);
 
       console.log(`generate-full [${bookId}]: STEP 3+4a done — cover + priority images saved ${elapsed()}`);
 
@@ -2538,15 +2568,7 @@ app.post("/api/books/:bookId/generate-full", async (req, res) => {
           try {
             const base64 = await generatePageImageWithRetry(pageIndex);
             if (base64) {
-              let imgValue = `data:image/jpeg;base64,${base64}`;
-              try {
-                const url = await uploadImageToStorage(bookId, `page-${pageIndex}.jpg`, imgValue);
-                if (url) imgValue = url;
-              } catch (err) {
-                console.warn(`generate-full [${bookId}]: page-${pageIndex} Storage upload failed: ${err.message}`);
-              }
-              fullImages[pageIndex] = imgValue;
-              await updateBookField(bookId, { fullImages: [...fullImages] });
+              await savePageImage(pageIndex, base64);
               const doneCount = fullImages.filter(Boolean).length;
               console.log(`generate-full [${bookId}]: image ${pageIndex} saved — ${doneCount}/${pages.length} total`);
             }
@@ -2556,142 +2578,167 @@ app.post("/api/books/:bookId/generate-full", async (req, res) => {
         }));
       }
 
-      // ── STEP 5: All done — send "book ready" email ───────────────────────────
-      // This block ALWAYS runs — even if some pages were skipped due to image failures.
-      console.log(`generate-full [${bookId}]: STEP 5 — all batches complete ${elapsed()} (${fullImages.filter(Boolean).length}/${pages.length} images), checking purchaseUnlocked`);
+      // ── STEP 4c: Recovery round — law 1.2, nothing is skipped silently ───────
+      // Owner ruling 2026-12-02: before a book may be declared failed it gets one
+      // more dedicated round on the illustrations that are still missing — and
+      // only those. Each of them has already had 3 attempts inside
+      // generatePageImageWithRetry; this round is sequential rather than batched
+      // so a rate limit or a transient filter has room to clear.
+      function listMissing() {
+        const m = [];
+        if (!haveCover) m.push("cover");
+        for (let i = 0; i < pages.length; i++) if (!fullImages[i]) m.push(i);
+        return m;
+      }
+
+      let missing = listMissing();
+      if (missing.length) {
+        console.warn(`generate-full [${bookId}]: STEP 4c RECOVERY — ${missing.length} illustration(s) missing [${missing.join(", ")}] ${elapsed()}, running one more round on those only`);
+        if (!haveCover) {
+          try {
+            const base64 = await generateCoverImage();
+            if (base64) {
+              await saveCoverImage(base64);
+              console.log(`generate-full [${bookId}]: STEP 4c — cover recovered`);
+            }
+          } catch (err) {
+            console.error(`generate-full [${bookId}]: STEP 4c — cover recovery failed: ${err.message}`);
+          }
+        }
+        for (const pageIndex of missing.filter(m => m !== "cover")) {
+          try {
+            const base64 = await generatePageImageWithRetry(pageIndex);
+            if (base64) {
+              await savePageImage(pageIndex, base64);
+              console.log(`generate-full [${bookId}]: STEP 4c — page-${pageIndex} recovered`);
+            }
+          } catch (err) {
+            console.error(`generate-full [${bookId}]: STEP 4c — page-${pageIndex} recovery failed: ${err.message}`);
+          }
+        }
+        missing = listMissing();
+        console.log(`generate-full [${bookId}]: STEP 4c done ${elapsed()} — ${missing.length ? `still missing [${missing.join(", ")}]` : "all illustrations recovered"}`);
+      }
+
+      // ── STEP 5: Verdict, then the "book ready" email ─────────────────────────
+      // A book missing even one illustration is a FAILED book and is never
+      // emailed as ready. This reverses fixed-bug #48, which allowed up to 2
+      // missing images through — by owner ruling 2026-12-02, under law 1.2.
+      const story = bookBeforeImgs.generatedBook;
+      if (missing.length) {
+        await setGenerationStatus(bookId, story, {
+          generationStatus: "failed",
+          failedPages: missing,
+          generationFailedAt: new Date().toISOString(),
+        });
+        await alertOwnerBookFailed(bookId, childName, missing,
+          `${missing.length} of ${pages.length + 1} illustrations (cover included) could not be produced after the retry and recovery rounds`);
+        console.error(`generate-full [${bookId}]: STEP 5 — book FAILED ${elapsed()} — no ready email sent`);
+        return;
+      }
+
+      await setGenerationStatus(bookId, story, {
+        generationStatus: "complete",
+        failedPages: [],
+        generationFailedAt: null,
+      });
+      console.log(`generate-full [${bookId}]: STEP 5 — complete ${elapsed()} (${fullImages.filter(Boolean).length}/${pages.length} pages + cover), checking purchaseUnlocked`);
       try {
         // getBookLight sufficient — only need purchaseUnlocked + customerEmail for the email decision
         const completedBook = await getBookLight(bookId);
         console.log(`generate-full [${bookId}]: STEP 5 — purchaseUnlocked=${completedBook?.purchaseUnlocked}, email=${completedBook?.customerEmail || "none"}`);
         // Only send if book was paid (user might not have paid yet — that's ok,
-        // email will be triggered again by LemonSqueezy webhook when they do pay)
+        // email will be triggered again by the payment webhook when they do pay)
         if (completedBook?.purchaseUnlocked && completedBook?.customerEmail) {
           console.log(`generate-full [${bookId}]: STEP 5 — calling sendBookReadyEmail...`);
           await sendBookReadyEmail(completedBook);
           console.log(`generate-full [${bookId}]: STEP 5 — sendBookReadyEmail sent ✅`);
         } else {
-          console.log(`generate-full [${bookId}]: STEP 5 — book not yet paid, skipping book ready email (LemonSqueezy webhook will trigger it on payment)`);
+          console.log(`generate-full [${bookId}]: STEP 5 — book not yet paid, skipping book ready email (the payment webhook will trigger it on payment)`);
         }
       } catch (emailErr) {
         console.error(`generate-full [${bookId}]: STEP 5 — sendBookReadyEmail failed: ${emailErr.message}`);
       }
 
     } catch (err) {
+      // A throw anywhere above — a missing reference photo, a dead story step —
+      // is also a failed book, and must be as loud as a missing illustration.
+      // Otherwise the only trace is one line in a log nobody is watching.
       console.error(`generate-full [${bookId}]: FATAL ERROR — ${err.message}`, err.stack?.split('\n')[1] || '');
+      try {
+        const sofar = await getBookLight(bookId);
+        await setGenerationStatus(bookId, sofar?.generatedBook, {
+          generationStatus: "failed",
+          failedPages: [],
+          generationFailedAt: new Date().toISOString(),
+        });
+        await alertOwnerBookFailed(bookId, book?.childName, [], `generation threw: ${err.message}`);
+      } catch (statusErr) {
+        console.error(`generate-full [${bookId}]: could not even record the failure: ${statusErr.message}`);
+      }
     }
-  })();
+}
+
+app.post("/api/books/:bookId/generate-full", async (req, res) => {
+  const bookId = req.params.bookId;
+
+  // Respond immediately so crop.js can redirect to preview
+  res.json({ status: "ok", message: "Generation started in background" });
+
+  // Run everything async — errors are caught and recorded on the book
+  runBookGeneration(bookId, {
+    mode:           req.body?.mode,
+    templateSlug:   req.body?.templateSlug,
+    templateInputs: req.body?.templateInputs,
+  });
 });
 
-// ─── Batch generate all page images — fires in background ────────────────────
-app.post("/api/books/:bookId/generate-images", async (req, res) => {
+// ─── Regenerate ONE failed illustration ──────────────────────────────────────
+// Law 1.2 / owner ruling 2026-12-02: a book is allowed to fail, but a single
+// failed page must never force a whole new book. Body: { "target": 3 } for a
+// page index, or { "target": "cover" }. Owner-only (requireAdminAuth) — it
+// spends an OpenAI image call, so it is never reachable from a customer page.
+//
+// It works by clearing that one slot and re-running runBookGeneration, which
+// skips everything already present. So the regenerated illustration comes from
+// the same reference photo, the same style lock and the same prompt as the
+// rest of the book — there is no second, divergent prompt path to maintain.
+//
+// This endpoint REPLACES the old POST /api/books/:bookId/generate-images,
+// deleted 2026-12-02: it built the child out of characterPromptCore words and
+// called images.generate with no reference photo at all, i.e. it broke laws
+// 1.2 and 1.3 on every call, and public/print.js reached it from the browser.
+app.post("/api/books/:bookId/regenerate-page", requireAdminAuth, async (req, res) => {
   try {
     const bookId = req.params.bookId;
     const book   = await getBook(bookId);
-
-    if (!book) {
-      return res.status(404).json({ status: "error", message: "Book not found" });
-    }
+    if (!book) return res.status(404).json({ status: "error", message: "Book not found" });
 
     const pages = book.generatedBook?.pages || [];
-    if (pages.length === 0) {
-      return res.status(400).json({ status: "error", message: "No pages to generate" });
+    if (!pages.length) return res.status(400).json({ status: "error", message: "This book has no story yet — run generate-full first" });
+
+    const raw = req.body?.target;
+    const isCover = raw === "cover";
+    const pageIndex = Number(raw);
+    if (!isCover && !(Number.isInteger(pageIndex) && pageIndex >= 0 && pageIndex < pages.length)) {
+      return res.status(400).json({ status: "error", message: `target must be "cover" or a page index 0..${pages.length - 1}` });
     }
 
-    const existingImages = book.fullImages || [];
-    const alreadyDone = existingImages.filter(Boolean).length;
-
-    if (alreadyDone >= pages.length) {
-      return res.json({ status: "ok", generated: 0, total: pages.length, message: "All images already exist" });
+    if (isCover) {
+      await updateBookField(bookId, { coverImage: null });
+    } else {
+      const fullImages = [...(book.fullImages || [])];
+      while (fullImages.length < pages.length) fullImages.push(null);
+      fullImages[pageIndex] = null;
+      await updateBookField(bookId, { fullImages });
     }
+    console.log(`regenerate-page [${bookId}]: cleared ${isCover ? "cover" : `page-${pageIndex}`}, re-running generation for that slot only`);
 
-    // ── Respond immediately so client isn't waiting ──
-    res.json({ status: "ok", message: "Image generation started in background", total: pages.length });
-
-    // ── Generate in background ──────────────────────────────────────────────
-    (async () => {
-      try {
-        const characterReference = book.characterReference || {};
-        const style = book.illustrationStyle || "Soft Storybook";
-
-        const fullImages = [...existingImages];
-        while (fullImages.length < pages.length) fullImages.push(null);
-
-        const toGenerate = [];
-        for (let i = 0; i < pages.length; i++) {
-          if (!fullImages[i]) toGenerate.push(i);
-        }
-
-        const BATCH_SIZE = 3; // 3 parallel — stable, not too aggressive
-        let savedCount = 0;
-
-        for (let batchStart = 0; batchStart < toGenerate.length; batchStart += BATCH_SIZE) {
-          const batch = toGenerate.slice(batchStart, batchStart + BATCH_SIZE);
-
-          const results = await Promise.allSettled(
-            batch.map(async (pageIndex) => {
-              const page = pages[pageIndex];
-
-              const finalPrompt = `Create a premium children's storybook illustration.
-
-Illustration style: ${sanitizeBrandTerms(style)}
-
-Character consistency:
-${sanitizeBrandTerms(characterReference.characterPromptCore || "Keep the same main child character consistent.")}
-
-Scene:
-${sanitizeImagePrompt(page.imagePrompt || "")}
-
-Rules:
-- same child identity
-- same face structure
-- same hair and skin tone
-- warm magical storybook aesthetic
-- no text
-- no watermark
-- elegant composition
-- no logos
-- no brand names
-- no copyrighted costume emblems`.trim();
-
-              const imgResp = await openai.images.generate({
-                model:   "gpt-image-2",
-                prompt:  finalPrompt,
-                size:    "1024x1536",
-                quality: "high"
-              });
-
-              const base64 = await normalizeImageToBase64(imgResp?.data?.[0]);
-              return { pageIndex, base64 };
-            })
-          );
-
-          let batchHadNew = false;
-          for (const result of results) {
-            if (result.status === "fulfilled" && result.value?.base64) {
-              fullImages[result.value.pageIndex] = `data:image/jpeg;base64,${result.value.base64}`;
-              savedCount++;
-              batchHadNew = true;
-            }
-          }
-
-          // Save after every batch so polling clients see progress
-          if (batchHadNew) {
-            await updateBookField(bookId, { fullImages: [...fullImages] });
-            console.log(`generate-images: saved ${savedCount}/${toGenerate.length} images for book ${bookId}`);
-          }
-        }
-
-        console.log(`generate-images: completed ${savedCount} images for book ${bookId}`);
-      } catch (err) {
-        console.error("generate-images background error:", err.message);
-      }
-    })();
-
+    res.json({ status: "ok", target: isCover ? "cover" : pageIndex, message: "Regeneration started in background" });
+    runBookGeneration(bookId);
   } catch (err) {
-    console.error("generate-images setup error:", err.message);
-    if (!res.headersSent) {
-      res.status(500).json({ status: "error", message: err?.message || "Failed to start image generation" });
-    }
+    console.error("regenerate-page error:", err.message);
+    if (!res.headersSent) res.status(500).json({ status: "error", message: err?.message || "Failed to start regeneration" });
   }
 });
 
@@ -2794,340 +2841,6 @@ app.get("/api/books/:bookId/purchase", async (req, res) => {
     });
   } catch (err) {
     return res.status(500).json({ status: "error", message: err?.message || "Failed" });
-  }
-});
-
-// ─── Character reference ──────────────────────────────────────────────────────
-app.post("/generate-character-reference", async (req, res) => {
-  try {
-    const { child_photo, illustration_style } = req.body;
-
-    if (!child_photo) {
-      return res.status(400).json({ status: "error", message: "Missing child_photo" });
-    }
-
-    const style     = illustration_style || "Soft Storybook";
-    const safeStyle = resolveStyle(style);
-
-    const dnaCompletion = await openai.chat.completions.create({
-      model: "gpt-4o-mini",
-      response_format: { type: "json_object" },
-      messages: [
-        {
-          role: "user",
-          content: [
-            {
-              type: "text",
-              text: `
-Analyze the uploaded child photo and return ONLY JSON.
-
-Return:
-{
-  "hair": "string",
-  "skin": "string",
-  "eyes": "string",
-  "face": "string",
-  "ageLook": "string",
-  "outfit": "string",
-  "vibe": "string",
-  "summary": "string"
-}
-
-Rules:
-- Focus only on the child
-- Ignore any brand names, logos, copyrighted characters, or toy franchises
-- If clothing includes a recognizable character or logo, describe it generically
-              `.trim()
-            },
-            {
-              type: "image_url",
-              image_url: { url: child_photo }
-            }
-          ]
-        }
-      ],
-      temperature: 0.2
-    });
-
-    const dnaRaw      = dnaCompletion.choices?.[0]?.message?.content || "{}";
-    const characterDNA = safeJsonParse(dnaRaw, {
-      hair:    "soft brown child hair",
-      skin:    "natural warm skin tone",
-      eyes:    "bright child eyes",
-      face:    "soft rounded child face",
-      ageLook: "young child",
-      outfit:  "simple timeless child outfit",
-      vibe:    "warm curious child",
-      summary: "A warm curious child hero for a magical storybook."
-    });
-
-    const promptCore = buildCharacterPromptCore(characterDNA, safeStyle);
-
-    const characterSheetPrompt = `
-Create a premium children's storybook character sheet.
-
-Style: ${safeStyle}
-
-${sanitizeBrandTerms(promptCore)}
-
-Create ONE clean composition showing the same child character in:
-- front view
-- slight side view
-- full body storybook pose
-
-Background:
-- clean soft storybook background
-- minimal and elegant
-- no text
-- no watermark
-- no logos
-- no branded costume details
-`.trim();
-
-    const imageResp = await openai.images.generate({
-      model:   "gpt-image-2",
-      prompt:  characterSheetPrompt,
-      size:    "1024x1536",
-      quality: "high"
-    });
-
-    const characterSheetBase64 = await normalizeImageToBase64(imageResp?.data?.[0]);
-
-    return res.json({
-      status:              "ok",
-      characterDNA,
-      characterPromptCore: promptCore,
-      characterSummary:    characterDNA.summary || "",
-      characterSheetBase64
-    });
-  } catch (err) {
-    return res.status(500).json({
-      status:  "error",
-      message: "Character reference generation failed",
-      details: err?.message || "unknown_error"
-    });
-  }
-});
-
-// ─── Create book (story text) ─────────────────────────────────────────────────
-app.post("/create-book", async (req, res) => {
-  try {
-    const {
-      child_name,
-      age,
-      gender,
-      story_type,
-      illustration_style,
-      character_reference
-    } = req.body;
-
-    if (!child_name || !age || !story_type) {
-      return res.status(400).json({
-        status:  "error",
-        message: "Missing required fields: child_name, age, story_type"
-      });
-    }
-
-    const style            = illustration_style || "Soft Storybook";
-    const characterSummary = character_reference?.characterSummary    || "A warm curious child hero";
-    const characterPromptCore = character_reference?.characterPromptCore || "";
-
-    const cleanStoryType         = sanitizeBrandTerms(story_type        || "");
-    const cleanChildName         = sanitizeBrandTerms(child_name        || "");
-    const cleanStyle             = sanitizeBrandTerms(style             || "");
-    const cleanCharacterSummary  = sanitizeBrandTerms(characterSummary  || "");
-    const cleanCharacterPromptCore = sanitizeBrandTerms(characterPromptCore || "");
-
-    const prompt = `
-You are a premium personalized children's book writer.
-
-Child name: ${cleanChildName}
-Child age: ${age}
-Child gender: ${gender || "not specified"}
-Story direction: ${cleanStoryType}
-Illustration style: ${cleanStyle}
-
-Character summary:
-${cleanCharacterSummary}
-
-Character consistency instructions:
-${cleanCharacterPromptCore}
-
-Return ONLY JSON:
-{
-  "title": "string",
-  "subtitle": "string",
-  "pages": [
-    {
-      "text": "string",
-      "imagePrompt": "string"
-    }
-  ]
-}
-
-Rules:
-- Exactly 12 story pages
-- Each page text must be 35-70 words
-- The child must clearly be the hero
-- imagePrompt must describe the same illustrated storybook character consistently across all pages — same face, hair, and features in every scene. Never use "the child", "boy", or "girl" — instead use "the young storybook hero" (for a boy) or "the young storybook heroine" (for a girl). Always describe an illustrated character, never a real person or photograph.
-- Each imagePrompt must be written FROM THAT PAGE'S OWN TEXT. Name the specific action happening in that page's sentences, the place it happens, every object and prop the text mentions, and every other character present (animals, friends, family) with a brief visual description. If an imagePrompt could be swapped with another page's imagePrompt without anyone noticing, it is wrong — rewrite it.
-- Vary the camera across the twelve pages. Begin every imagePrompt with exactly one of these framings: "Wide establishing shot", "Full-body shot", "Medium shot", or "Close-up". Across the twelve pages use "Wide establishing shot" at least three times, "Full-body shot" at least three times, and "Close-up" no more than twice. Choose the framing that the page's own moment calls for — a quiet bedtime page, a running page, and a group page must not be framed alike.
-- No page numbers inside text
-- No brand names
-- Do not mention copyrighted characters or logos
-- Convert any branded clothing or toys into generic descriptions
-`.trim();
-
-    const completion = await openai.chat.completions.create({
-      model:           "gpt-4o-mini",
-      response_format: { type: "json_object" },
-      messages:        [{ role: "user", content: prompt }],
-      temperature:     0.8
-    });
-
-    const raw  = completion.choices?.[0]?.message?.content || "{}";
-    const book = safeJsonParse(raw, {});
-
-    const title    = sanitizeBrandTerms(book.title    || `The Magical Adventure of ${cleanChildName}`);
-    const subtitle = sanitizeBrandTerms(book.subtitle || "A story where you are the hero");
-    const pages    = Array.isArray(book.pages) ? book.pages.slice(0, 12) : [];
-
-    return res.json({
-      status: "ok",
-      title,
-      subtitle,
-      illustration_style: cleanStyle,
-      pages: pages.map((p) => ({
-        text:        sanitizeBrandTerms(String(p.text        || "").trim()),
-        imagePrompt: sanitizeImagePrompt(String(p.imagePrompt || "").trim())
-      }))
-    });
-  } catch (err) {
-    return res.status(500).json({
-      status:  "error",
-      message: "Book generation failed",
-      details: err?.message || "unknown_error"
-    });
-  }
-});
-
-// ─── Generate cover image ─────────────────────────────────────────────────────
-app.post("/generate-cover-image", async (req, res) => {
-  try {
-    const {
-      title,
-      subtitle,
-      story_type,
-      illustration_style,
-      characterPromptCore,
-      characterSummary
-    } = req.body;
-
-    if (!title) {
-      return res.status(400).json({ status: "error", message: "Missing required field: title" });
-    }
-
-    const style = illustration_style || "Soft Storybook";
-
-    const coverPrompt = `
-Create a premium children's storybook COVER illustration.
-
-Illustration style: ${sanitizeBrandTerms(style)}
-
-LOCKED CHILD CHARACTER:
-${sanitizeBrandTerms(characterPromptCore || "Keep the same main child character consistent.")}
-
-SHORT CHARACTER SUMMARY:
-${sanitizeBrandTerms(characterSummary || "A warm curious child hero.")}
-
-BOOK TITLE:
-${sanitizeBrandTerms(title)}
-
-BOOK SUBTITLE:
-${sanitizeBrandTerms(subtitle || "")}
-
-STORY DIRECTION:
-${sanitizeBrandTerms(story_type || "A magical storybook adventure.")}
-
-Rules:
-- create ONE beautiful single cover illustration
-- show the child as the hero
-- magical, premium, warm
-- no character sheet
-- no multiple poses
-- no text rendered into the image
-- no watermark
-- no logos
-- no copyrighted costume emblems
-`.trim();
-
-    const imgResp = await openai.images.generate({
-      model:   "gpt-image-2",
-      prompt:  coverPrompt,
-      size:    "1024x1536",
-      quality: "high"
-    });
-
-    const coverImageBase64 = await normalizeImageToBase64(imgResp?.data?.[0]);
-    return res.json({ status: "ok", coverImageBase64 });
-  } catch (err) {
-    return res.status(200).json({
-      status:         "fallback",
-      coverImageBase64: null,
-      message:        "Cover generation was blocked, fallback will be used on client."
-    });
-  }
-});
-
-// ─── Generate page image ──────────────────────────────────────────────────────
-app.post("/generate-image", async (req, res) => {
-  try {
-    const { prompt, illustration_style, characterPromptCore } = req.body;
-
-    if (!prompt) {
-      return res.status(400).json({ status: "error", message: "Missing required field: prompt" });
-    }
-
-    const style       = illustration_style || "Soft Storybook";
-    const finalPrompt = `
-Create a premium children's storybook illustration.
-
-Illustration style: ${sanitizeBrandTerms(style)}
-
-Character consistency:
-${sanitizeBrandTerms(characterPromptCore || "Keep the same main child character consistent.")}
-
-Scene:
-${sanitizeImagePrompt(prompt)}
-
-Rules:
-- same child identity
-- same face structure
-- same hair and skin tone
-- warm magical storybook aesthetic
-- no text
-- no watermark
-- elegant composition
-- no logos
-- no brand names
-- no copyrighted costume emblems
-`.trim();
-
-    const imgResp = await openai.images.generate({
-      model:   "gpt-image-2",
-      prompt:  finalPrompt,
-      size:    "1024x1536",
-      quality: "high"
-    });
-
-    const imageBase64 = await normalizeImageToBase64(imgResp?.data?.[0]);
-    return res.json({ status: "ok", imageBase64 });
-  } catch (err) {
-    return res.status(500).json({
-      status:  "error",
-      message: "Image generation failed",
-      details: err?.message || "unknown_error"
-    });
   }
 });
 

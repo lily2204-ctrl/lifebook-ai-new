@@ -448,6 +448,36 @@ function renderI18nDependent() {
 }
 window.renderI18nDependent = renderI18nDependent;
 
+// ── A book that failed generation ───────────────────────────────────────────
+// Supreme illustration law 1.2 (LIFEBOOK_SPEC.md §1א): a book missing even one
+// illustration is a failed book and is never emailed as ready. But a customer
+// who already paid may still open her link, so she must meet a sentence written
+// for her — not a technical error, and not a progress bar that will never fill.
+// The flag is generatedBook.generationStatus, written by runBookGeneration.
+let failureNoticeShown = false;
+function showGenerationFailedNotice() {
+  if (failureNoticeShown) return;
+  failureNoticeShown = true;
+
+  // Any "still being illustrated" encouragement would now be a lie.
+  const genProg = document.getElementById('genProgress');
+  if (genProg) genProg.style.display = 'none';
+
+  const el = document.createElement('div');
+  el.setAttribute('role', 'alert');
+  el.setAttribute('dir', 'rtl');
+  el.style.cssText = 'background:#fdf6ec;border:1.5px solid #ede0c8;border-radius:14px;padding:18px 22px;margin-top:14px;font-size:15px;color:#7a6048;line-height:1.8;text-align:right;';
+  el.innerHTML =
+    '<strong style="color:#5c3d1e;font-size:16px">הספר שלך עוד לא מוכן — ואנחנו לא שולחים ספר שאינו שלם.</strong><br/>' +
+    'חלק מהאיורים לא יצאו כמו שצריך, ובחרנו לעצור ולא למסור ספר חלקי. ' +
+    'אנחנו מטפלים בזה אישית, ותקבלי מייל ברגע שהספר מוכן.<br/>' +
+    'אין צורך לעשות דבר, ולא תיגבה ממך תשלום נוסף. ' +
+    'אם תרצי לדבר איתנו: <a href="mailto:lifebooks@lifebooksil.com" style="color:#5c3d1e;font-weight:600">lifebooks@lifebooksil.com</a>';
+
+  const flipCard = document.querySelector('.flipper-card');
+  if (flipCard) flipCard.appendChild(el);
+}
+
 async function init() {
   book = await loadBook();
   if (!book) return;
@@ -469,6 +499,12 @@ async function init() {
   spreads = buildSpreads(pages);
   buildDots();
   renderSpread(0);
+
+  // A book already marked failed never polls — there is nothing coming.
+  if (book.generatedBook?.generationStatus === 'failed') {
+    showGenerationFailedNotice();
+    return;
+  }
 
   // Poll for missing images — check every 2.5s, up to 60 times (2.5 min)
   let ready = (book.fullImages||[]).filter(Boolean).length;
@@ -508,6 +544,14 @@ async function init() {
         return;
       }
       const b2 = await loadBook();
+      // Generation can fail mid-poll. Stop immediately rather than keep a
+      // progress bar moving towards something that is not coming.
+      if (b2.generatedBook?.generationStatus === 'failed') {
+        clearInterval(iv);
+        book = b2;
+        showGenerationFailedNotice();
+        return;
+      }
       const r2 = (b2.fullImages||[]).filter(Boolean).length;
       if (r2 > ready) {
         ready = r2;
