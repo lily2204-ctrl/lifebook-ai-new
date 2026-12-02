@@ -79,6 +79,17 @@ const NO_TEXT =
 const IDENTITY_RULE =
   " Identity, not the photographed moment: take from the reference only the child's lasting features — face, eyes, hair, skin tone, apparent age, and permanent identifying marks such as freckles, dimples or a mole. Do NOT copy anything temporary from the reference: no food, no crumbs, no smudges, no stains on face or clothing, and not the momentary facial expression. The clothing is chosen by the scene, never copied from the reference.";
 
+// Owner ruling 2026-12-02 — the closed scene. The model treats an unoccupied
+// hand as a gap to fill and fills it: a test illustration handed the child an
+// ice cream the scene never mentioned. An invented prop is not a small flaw in a
+// personalised book — it puts food, a toy or an extra character into a child's
+// own story that was never part of it, and on a printed page it cannot be undone.
+// The hands clause is the half that does the work, and it has a counterpart in
+// the story prompt: the writing model must always say what the hands are doing,
+// so there is something for this rule to permit.
+const NO_EXTRAS =
+  " Closed scene: the illustration contains ONLY the characters, objects and setting described in the scene below. Do NOT invent or add any prop, food, sweets, snack, drink, toy, balloon, animal or extra character that the scene does not describe. The child's hands hold nothing except what the scene explicitly names.";
+
 // STYLE_LOCK strings — approved by the owner's eye, 2026-12-02, against the
 // reference photo and the fictional stand-in at 1024×1536. Do not soften or
 // change. Each entry is the STYLE ONLY; the shared rules above are appended.
@@ -196,7 +207,7 @@ function buildStyleLock(illustrationStyleKey) {
   const raw = (illustrationStyleKey || "").toLowerCase().trim();
   const key = STYLE_NAME_MAP[raw] || raw;
   const style = STYLE_LOCK[key] || STYLE_LOCK.watercolor;
-  return `${style}${NO_TEXT}${IDENTITY_RULE}`;
+  return `${style}${NO_TEXT}${IDENTITY_RULE}${NO_EXTRAS}`;
 }
 
 // Replace words that tend to trigger the safety filter on child images
@@ -2248,7 +2259,19 @@ async function buildTemplateStoryPrompt(templateSlug, inputs, bookLanguage) {
   // skeleton rather than inherit cleanly, and it needs its own measurement on a
   // real template book first.
   const writingRules = `כללי כתיבה חשובים:\n- בדיוק 12 עמודים — לא פחות, לא יותר.\n- כתוב את כל הסיפור בזמן עבר בלבד (לא בהווה).\n- כל עמוד: לפחות 2–3 משפטים. אסור לכתוב משפט יחיד.\n- התאם לגיל ${inputs.childAge || ""}: ילד צעיר (עד 4) — לפחות 2–3 משפטים, קצרים וקצביים עם חזרות (קצרים, אך לא פחות משניים); ילד מבוגר יותר (5+) — עושר רגשי ומילולי רב יותר.\n- כתוב מה הילד מרגיש וחושב — לא רק מה שקורה. הטקסט חי ורגשי.\n- השתמש בשפה חמה, קצבית, ילדותית — שאלות, קריאות, חזרות מוזיקליות.\n- שם הילד מופיע באופן טבעי לאורך הסיפור — לא בכל משפט, לא רק בהתחלה.\n- אין מוסר השכל מפורש. אין נאומים. הרגש עולה מהסיפור עצמו.\n${langRule}`;
-  const prompt = `${writingRules}\n\n${filledSkeleton}`;
+
+  // The hands rule, copied from the wizard prompt by the same test the tense rule
+  // passed and the emotion rule failed: does it argue with the skeletons? It does
+  // not — none of the three skeletons (dad-hero, allergy-hero, ethiopia-roots)
+  // says anything about hands. It has to be here, because the closed-scene string
+  // it answers is NOT mode-specific: NO_EXTRAS is appended by buildStyleLock, so
+  // template illustrations are already forbidden to invent a prop. Without this
+  // line a template book gets the prohibition without the instruction that makes
+  // it survivable, and empty hands come back drawn empty and awkward.
+  // English, like the imagePrompts themselves.
+  const handsRule = `\n\nIllustration instruction rule:\n- Every imagePrompt must say what the hero's hands are doing. Either name what the hands hold, or state plainly that they hold nothing — "hands open at her sides", "arms wrapped around her knees", "one hand resting on the windowsill". The illustrator is forbidden to invent props, so a hand you leave unassigned stays empty and awkward; a hand you describe is drawn exactly as you describe it.`;
+
+  const prompt = `${writingRules}${handsRule}\n\n${filledSkeleton}`;
 
   // skinToneSource: "child" (default) or "fixed" (template overrides child's skin tone)
   const skinToneSource = tmpl.input_schema?.skinToneSource || "child";
@@ -2385,7 +2408,7 @@ async function runBookGeneration(bookId, opts = {}) {
           // If this is revisited, the lever to try is the existing line at the end
           // of this block — "הרגש עולה מהסיפור עצמו" — not a new line beside it.
           const writingRules = `כללי כתיבה חשובים:\n- בדיוק 12 עמודים — לא פחות, לא יותר.\n- כתוב את כל הסיפור בזמן עבר בלבד (לא בהווה).\n- כל עמוד: לפחות 2–3 משפטים. אסור לכתוב משפט יחיד.\n- התאם לגיל ${childAge}: ילד צעיר (עד 4) — לפחות 2–3 משפטים, קצרים וקצביים עם חזרות (קצרים, אך לא פחות משניים); ילד מבוגר יותר (5+) — עושר רגשי ומילולי רב יותר.\n- כתוב מה הילד מרגיש וחושב — לא רק מה שקורה. הטקסט חי ורגשי.\n- השתמש בשפה חמה, קצבית, ילדותית — שאלות, קריאות, חזרות מוזיקליות.\n- שם הילד מופיע באופן טבעי לאורך הסיפור — לא בכל משפט, לא רק בהתחלה.\n- אין מוסר השכל מפורש. אין נאומים. הרגש עולה מהסיפור עצמו.`;
-          storyPrompt = `You are a premium personalized children's book writer.\n\n${writingRules}\n\nChild name: ${sanitizeBrandTerms(childName)}\nChild age: ${childAge}\nChild gender: ${childGender}\nStory direction: ${sanitizeBrandTerms(storyIdea)}\nIllustration style: ${safeStyle}\n\nReturn ONLY JSON:\n{\n  "title": "string",\n  "subtitle": "string",\n  "pages": [\n    {\n      "text": "string",\n      "imagePrompt": "string"\n    }\n  ]\n}\n\nRules:\n- Exactly 12 story pages\n- Each page text must be 35-70 words\n- The child must clearly be the hero\n- imagePrompt describes the SCENE ONLY — the action, the place, the props, the other characters, and the camera framing. It must NEVER describe the hero's appearance: not hair, not eyes, not skin, not face, not age, not build, not clothing colours tied to the hero's looks, not identifying marks, and never a claim such as "the same face as the previous page". The hero's identity comes from the reference photograph at illustration time, not from your words — appearance words compete with the photograph and make the child drift into a different child. Refer to the hero only as "the young storybook hero" (for a boy) or "the young storybook heroine" (for a girl) — never "the child", "boy", or "girl", and never a real person or a photograph.\n- Each imagePrompt must be written FROM THAT PAGE'S OWN TEXT. Name the specific action happening in that page's sentences, the place it happens, every object and prop the text mentions, and every other character present (animals, friends, family) with a brief visual description that keeps them clearly distinct from the hero. If an imagePrompt could be swapped with another page's imagePrompt without anyone noticing, it is wrong — rewrite it.\n- Vary the camera across the twelve pages. Begin every imagePrompt with exactly one of these framings: "Wide establishing shot", "Full-body shot", "Medium shot", or "Close-up". Across the twelve pages use "Wide establishing shot" at least three times, "Full-body shot" at least three times, and "Close-up" no more than twice. Choose the framing that the page's own moment calls for — a quiet bedtime page, a running page, and a group page must not be framed alike.\n- No page numbers inside text\n- No brand names\n- Do not mention copyrighted characters or logos\n- Language: ${bookLanguage === "en" ? "Write the ENTIRE story in English only." : HEBREW_LANGUAGE_RULE} Keep imagePrompt always in English for image generation.`;
+          storyPrompt = `You are a premium personalized children's book writer.\n\n${writingRules}\n\nChild name: ${sanitizeBrandTerms(childName)}\nChild age: ${childAge}\nChild gender: ${childGender}\nStory direction: ${sanitizeBrandTerms(storyIdea)}\nIllustration style: ${safeStyle}\n\nReturn ONLY JSON:\n{\n  "title": "string",\n  "subtitle": "string",\n  "pages": [\n    {\n      "text": "string",\n      "imagePrompt": "string"\n    }\n  ]\n}\n\nRules:\n- Exactly 12 story pages\n- Each page text must be 35-70 words\n- The child must clearly be the hero\n- imagePrompt describes the SCENE ONLY — the action, the place, the props, the other characters, and the camera framing. It must NEVER describe the hero's appearance: not hair, not eyes, not skin, not face, not age, not build, not clothing colours tied to the hero's looks, not identifying marks, and never a claim such as "the same face as the previous page". The hero's identity comes from the reference photograph at illustration time, not from your words — appearance words compete with the photograph and make the child drift into a different child. Refer to the hero only as "the young storybook hero" (for a boy) or "the young storybook heroine" (for a girl) — never "the child", "boy", or "girl", and never a real person or a photograph.\n- Each imagePrompt must be written FROM THAT PAGE'S OWN TEXT. Name the specific action happening in that page's sentences, the place it happens, every object and prop the text mentions, and every other character present (animals, friends, family) with a brief visual description that keeps them clearly distinct from the hero. If an imagePrompt could be swapped with another page's imagePrompt without anyone noticing, it is wrong — rewrite it.\n- Every imagePrompt must say what the hero's hands are doing. Either name what the hands hold, or state plainly that they hold nothing — "hands open at her sides", "arms wrapped around her knees", "one hand resting on the windowsill". The illustrator is forbidden to invent props, so a hand you leave unassigned stays empty and awkward; a hand you describe is drawn exactly as you describe it.\n- Vary the camera across the twelve pages. Begin every imagePrompt with exactly one of these framings: "Wide establishing shot", "Full-body shot", "Medium shot", or "Close-up". Across the twelve pages use "Wide establishing shot" at least three times, "Full-body shot" at least three times, and "Close-up" no more than twice. Choose the framing that the page's own moment calls for — a quiet bedtime page, a running page, and a group page must not be framed alike.\n- No page numbers inside text\n- No brand names\n- Do not mention copyrighted characters or logos\n- Language: ${bookLanguage === "en" ? "Write the ENTIRE story in English only." : HEBREW_LANGUAGE_RULE} Keep imagePrompt always in English for image generation.`;
         }
 
         // ── OpenAI call (identical for both modes) — up to 2 retries if <12 pages ──
