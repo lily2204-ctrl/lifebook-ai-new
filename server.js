@@ -55,6 +55,15 @@ const supabase = createClient(
 );
 
 // ── Image-to-image identity pipeline helpers ──────────────────────────────────
+// Law 1.3 draws a line between a POINTER at the reference photograph and a
+// DESCRIPTION of what is in it. A pointer is allowed and useful; a description
+// competes with the photograph and drifts the child into someone else. This is
+// the pointer, used wherever a prompt once carried words about the child's looks.
+const IDENTITY_POINTER =
+  "The hero is the child in the reference photograph. Identity comes from that " +
+  "photograph alone — never from a written description of hair, eyes, skin, " +
+  "face or age.";
+
 // STYLE_LOCK strings — exact wording from brief. Do not soften/change.
 const STYLE_LOCK = {
   watercolor:
@@ -301,44 +310,118 @@ function sanitizeStoryPayload(obj = {}) {
   };
 }
 
-function sanitizeImagePrompt(text = "") {
-  return sanitizeBrandTerms(text)
+// ── Law 1.3 filter: appearance words must never reach an image instruction ───
+// LIFEBOOK_SPEC.md §1א: the child's appearance comes from the reference photo
+// and from nothing else. Words compete with the photo and drift the face. This
+// was measured in production, not theorised. Running this filter over the 60
+// imagePrompts of the five surviving books catches 4 of them, e.g. book 05c74aed
+// page 0 asking for "a cheerful toddler with curly dark hair" and page 3 for
+// "his round face", while the photograph had already decided both.
+//
+// Two things about this filter, on purpose:
+//  1. It runs on the FIRST attempt. softenPrompt() only ever ran after a safety
+//     refusal, so in the normal case nothing was filtered at all.
+//  2. It is blunt, and should stay blunt. It would rather delete a harmless
+//     phrase than wave one appearance word through. If a scene loses something
+//     it needed, the bug is in the prompt that produced the word, not here.
+//
+// It cannot tell a pointer from a description — "same hair as the reference
+// photo" is compliant and will still be stripped. That is the safe direction to
+// be wrong in: the edit call already has the photo, so the pointer is redundant.
+// Each pattern swallows the WHOLE noun phrase, determiner and the introducing
+// "with"/"having" included. Deleting only the adjective leaves an orphaned noun —
+// "his curly hair catching the light" became "his catching the light" — and
+// broken grammar is noise the image model still has to read.
+const DET = String.raw`(?:(?:with|having)\s+)?(?:his|her|their|its|the|a|an)?\s*`;
+const HAIR_ADJ  = "short|long|shoulder-length|chin-length|cropped|curly|wavy|straight|messy|tousled|neat|thick|fine|soft|shiny|dark|light|black|brown|blonde|blond|red|ginger|auburn|golden|chestnut|sandy";
+// Eyes need a COLOUR word to match. Measured reason: "The cat looks excited,
+// with big eyes and a playful posture" (book 1b0bf073 page 3) is scene detail
+// about an animal, and a size-only rule deleted it for no identity gain. The
+// cost of requiring colour is that a shape-only description of the child's eyes
+// slips through; that is rarer, and the photo still outvotes it in the edit call.
+const EYE_SIZE  = "big|bright|large|wide|round|sparkling|shining|gentle|soft|deep|almond-shaped";
+const EYE_COLOR = "blue|brown|green|hazel|grey|gray|amber|dark|light";
+const SKIN_ADJ  = "fair|pale|light|olive|tan|tanned|dark|deep|brown|ebony|warm|medium|golden";
+const FEATURE   = "face|facial features|features|hair|skin|skin tone|eyes|eye colour|eye color|appearance|look|looks";
+
+const APPEARANCE_PATTERNS = [
+  // hair
+  [new RegExp(String.raw`\b${DET}(?:(?:${HAIR_ADJ})[\s,]+(?:and\s+)?){1,4}hair\b`, "gi"), "hair"],
+  [new RegExp(String.raw`\b(?:curly|wavy|straight|dark|fair|light|red|black|brown|blonde|blond|golden)-haired\b`, "gi"), "hair"],
+  [/\b(?:blonde|blond|brunette|redhead|ginger-haired)\b/gi, "hair colour"],
+  [new RegExp(String.raw`\b${DET}(?:ponytails?|pigtails|braids|braided|plaits|bangs|fringe|afro|dreadlocks|ringlets|curls)\b`, "gi"), "hairstyle"],
+  // eyes
+  [new RegExp(String.raw`\b${DET}(?:(?:${EYE_SIZE})\s+){0,2}(?:(?:${EYE_COLOR})[\s,]+(?:and\s+)?){1,2}eyes\b`, "gi"), "eye colour"],
+  [/\b(?:blue|brown|green|hazel|grey|gray|dark|light)-eyed\b/gi, "eye colour"],
+  // skin
+  [new RegExp(String.raw`\b${DET}(?:${SKIN_ADJ})[- ]skinned\b`, "gi"), "skin tone"],
+  [new RegExp(String.raw`\b${DET}(?:${SKIN_ADJ})\s+(?:skin|complexion)\b`, "gi"), "skin tone"],
+  [new RegExp(String.raw`\b${DET}skin tone\b`, "gi"), "skin tone"],
+  [new RegExp(String.raw`\b${DET}freckl\w*`, "gi"), "identifying mark"],
+  [new RegExp(String.raw`\b${DET}dimple\w*`, "gi"), "identifying mark"],
+  // apparent age and build — law 1 keeps both at whatever the photo shows
+  [/\b(?:toddler|baby|infant|newborn|preschooler|teenager|teenage|teen|adolescent)\b/gi, "apparent age"],
+  [/\b(?:chubby|plump|skinny|slim|slender|petite|stocky)\b/gi, "build"],
+  // face shape
+  [new RegExp(String.raw`\b${DET}(?:round|oval|heart-shaped|chubby|soft|rounded)\s+face\b`, "gi"), "face shape"],
+  // Claims of consistency. These are descriptions wearing a promise: "the same
+  // face and hair as the previous page" tells the model to invent a face and
+  // keep it, when the reference photo has already decided. The trailing
+  // "as the previous page" / "in every scene" goes with it.
+  [new RegExp(String.raw`\b(?:with\s+)?the\s+same\s+(?:${FEATURE})(?:(?:,|\s+and)\s+(?:${FEATURE}))*(?:\s+as\s+(?:in\s+)?(?:the\s+)?(?:previous|first|other|earlier|every|all)\s+\w+|\s+in\s+(?:every|all)\s+\w+|\s+as\s+before|\s+throughout)?`, "gi"), "appearance claim"],
+  [new RegExp(String.raw`\b(?:with\s+)?same\s+(?:${FEATURE})(?:(?:,|\s+and)\s+(?:${FEATURE}))*(?:\s+as\s+(?:in\s+)?(?:the\s+)?(?:previous|first|other|earlier|every|all)\s+\w+|\s+in\s+(?:every|all)\s+\w+|\s+as\s+before|\s+throughout)?`, "gi"), "appearance claim"],
+];
+
+function stripAppearanceWords(text = "") {
+  let out = text;
+  const removed = [];
+  for (const [re, label] of APPEARANCE_PATTERNS) {
+    out = out.replace(re, (m) => { removed.push(`${label}:"${m.trim()}"`); return " "; });
+  }
+  if (removed.length) {
+    // Tidy what the deletions left behind: doubled spaces, orphaned commas, and
+    // the "with"/"and" that used to introduce the phrase that is now gone.
+    // Order matters — dropping the dangling conjunction can create a new pair of
+    // adjacent commas, so the collapse has to come after it, not before.
+    out = out
+      .replace(/\s+/g, " ")
+      .replace(/\b(?:with|having|and)\s*(?=[,.;:]|$)/gi, "")
+      .replace(/\s+(?=[,.;:!?])/g, "")
+      .replace(/,(\s*[,;])+/g, ",")
+      .replace(/([,;:])\s*(?=[.])/g, "")
+      .replace(/^[\s,;:]+/, "")
+      .replace(/[\s,;:]+$/, "")
+      .trim();
+  }
+  return { text: out, removed };
+}
+
+function sanitizeImagePrompt(text = "", where = "") {
+  const base = sanitizeBrandTerms(text)
     .replaceAll(/\blogo\b/gi,      "symbol")
     .replaceAll(/\bbrand\b/gi,     "design")
     .replaceAll(/\btrademark\b/gi, "graphic detail");
+  const { text: clean, removed } = stripAppearanceWords(base);
+  if (removed.length) {
+    console.warn(`law 1.3 filter${where ? ` [${where}]` : ""}: stripped ${removed.length} appearance phrase(s) — ${removed.join(" | ")}`);
+  }
+  return clean;
 }
 
-function buildCharacterPromptCore(characterDNA, style) {
-  const hair    = characterDNA.hair    || "soft child hair";
-  const skin    = characterDNA.skin    || "natural skin tone";
-  const eyes    = characterDNA.eyes    || "natural eye color exactly as in the reference photo";
-  const face    = characterDNA.face    || "soft child face";
-  const vibe    = characterDNA.vibe    || "warm curious child";
-  const ageLook = characterDNA.ageLook || "young child";
-  const outfit  = characterDNA.outfit  || "simple timeless child outfit";
-
-  return `
-LOCKED CHILD CHARACTER — must be identical in every single illustration:
-- Age appearance: ${ageLook}
-- HAIR (exact): ${hair}
-- SKIN TONE (exact): ${skin}
-- EYES (exact): ${eyes}
-- FACE SHAPE (exact): ${face}
-- Outfit style: ${outfit}
-- Overall vibe: ${vibe}
-
-CONSISTENCY RULES — strictly enforce:
-1. Same child face in EVERY illustration — do not alter facial features, bone structure, or proportions
-2. Same hair color and style — do not change length, color, or texture
-3. Same skin tone — do not lighten or darken between scenes
-4. Same eye color and shape — no variation allowed
-5. If the child changes clothes between scenes, ALL other features stay identical
-6. Do NOT introduce a different child or a generic child
-
-Illustration style: ${style}.
-This is the SAME child that must appear identically in every illustration.
-`.trim();
-}
+// buildCharacterPromptCore() was deleted here on 2026-12-02 (owner ruling, law
+// 1.3). It assembled the child's appearance into a text block — "HAIR (exact)",
+// "SKIN TONE (exact)", "EYES (exact)", "FACE SHAPE (exact)", "Age appearance" —
+// and that block was fed to the writing model, which then echoed the words into
+// the imagePrompts the edit call uses verbatim. Measured in production: 5 of the
+// 60 imagePrompts across the surviving books carried appearance words, e.g. book
+// 386 page 0 asking for "a cheerful toddler with curly dark hair" while the DNA
+// said hair="curly, dark" — two descriptions of one child, competing.
+//
+// The intention behind it was right: the child must be identical on every page.
+// The mechanism was wrong. Consistency comes from sending the same reference
+// photograph to images.edit for every page and the cover — which is what the
+// pipeline now does — not from describing her and hoping two models agree.
+// Nothing replaces it. The photograph is the description.
 
 async function normalizeImageToBase64(imageItem) {
   if (!imageItem) return null;
@@ -2046,7 +2129,11 @@ app.post("/api/books/:bookId/unlock", async (req, res) => {
 //   ... (template-specific allergyVariant + dadRoleVariant hardcoded) ...
 // }
 // ─────────────────────────────────────────────────────────────────────────────
-async function buildTemplateStoryPrompt(templateSlug, inputs, characterSummary, promptCore, bookLanguage) {
+// The characterSummary and promptCore parameters were removed on 2026-12-02
+// (law 1.3): there is no longer anything to pass, because no description of the
+// child is produced at all. The {{characterSummary}} / {{promptCore}}
+// placeholders still resolve — see step 3 — but to a pointer at the photograph.
+async function buildTemplateStoryPrompt(templateSlug, inputs, bookLanguage) {
   const { data: tmpl, error } = await supabase
     .from("story_templates")
     .select("story_skeleton, variations, input_schema, character_bible")
@@ -2084,8 +2171,15 @@ async function buildTemplateStoryPrompt(templateSlug, inputs, characterSummary, 
   vals.genderNote = (inputs.childGender === "ילד")
     ? "הילד הוא בן — השתמש בלשון זכר לאורך כל הסיפור."
     : "הילדה היא בת — השתמש בלשון נקבה לאורך כל הסיפור.";
-  vals.characterSummary = sanitizeBrandTerms(characterSummary || "");
-  vals.promptCore       = sanitizeBrandTerms(promptCore       || "");
+  // Law 1.3 (owner ruling 2026-12-02): the writing model is never told what the
+  // child looks like. Both of these used to carry the photo-derived description —
+  // characterSummary the DNA summary, promptCore the full HAIR/SKIN/EYES (exact)
+  // block — straight into the skeleton, and from there into the imagePrompts the
+  // edit call uses verbatim. The placeholders stay supported, because the
+  // skeletons live in the DB and may still reference them, but they now resolve
+  // to a pointer at the photograph instead of a description of it.
+  vals.characterSummary = IDENTITY_POINTER;
+  vals.promptCore       = IDENTITY_POINTER;
 
   // Step 4: replace every {{key}} in the skeleton; unknown keys → ""
   const filledSkeleton = tmpl.story_skeleton.replace(/\{\{(\w+)\}\}/g, (_, k) => vals[k] ?? "");
@@ -2172,28 +2266,21 @@ async function runBookGeneration(bookId, opts = {}) {
             vibe: "warm curious child", summary: "A warm curious child hero for a magical storybook."
           });
 
-          const promptCore = buildCharacterPromptCore(characterDNA, safeStyle);
-          characterReference = {
-            characterDNA,
-            characterPromptCore: promptCore,
-            characterSummary: characterDNA.summary || "A warm curious child hero.",
-            skinToneDescription: [characterDNA.skin, characterDNA.hair].filter(Boolean).join(" and ")
-          };
+          // Law 1.3: characterDNA is kept as a RECORD of what the photo showed —
+          // useful when judging a finished book — and is no longer turned into
+          // prompt text. The two derived fields that used to live here are gone:
+          // characterPromptCore (the HAIR/SKIN/EYES block) and
+          // skinToneDescription ([skin, hair].join(" and ")). Both were
+          // descriptions of the child, and both reached image instructions.
+          characterReference = { characterDNA };
           await updateBookField(bookId, { characterReference });
         } catch (err) {
           console.warn("generate-full: character reference failed, continuing without it:", err.message);
-          characterReference = {
-            characterDNA: {},
-            characterPromptCore: `A young child aged ${childAge}, warm storybook style.`,
-            characterSummary: `A ${childAge}-year-old child hero.`
-          };
+          characterReference = { characterDNA: {} };
           await updateBookField(bookId, { characterReference });
         }
       }
 
-      const promptCore           = characterReference?.characterPromptCore || `A young child aged ${childAge}.`;
-      const characterSummary     = characterReference?.characterSummary    || `A ${childAge}-year-old child hero.`;
-      const skinToneDescription  = characterReference?.skinToneDescription || "";
       // Declared here — before STEP 2 sets it and before generateAnyPage reads it
       let templateSkinToneSource = "child";
       let templateCharacterBible = null;
@@ -2215,7 +2302,7 @@ async function runBookGeneration(bookId, opts = {}) {
         if (mode === 'template' && templateSlug) {
           console.log(`generate-full [${bookId}]: STEP 2 mode=template slug=${templateSlug}`);
           const tmplResult = await buildTemplateStoryPrompt(
-            templateSlug, templateInputs, characterSummary, promptCore, bookLanguage
+            templateSlug, templateInputs, bookLanguage
           );
           if (!tmplResult) {
             console.warn(`generate-full [${bookId}]: STEP 2 template not found — falling back to custom`);
@@ -2245,7 +2332,7 @@ async function runBookGeneration(bookId, opts = {}) {
           // If this is revisited, the lever to try is the existing line at the end
           // of this block — "הרגש עולה מהסיפור עצמו" — not a new line beside it.
           const writingRules = `כללי כתיבה חשובים:\n- בדיוק 12 עמודים — לא פחות, לא יותר.\n- כתוב את כל הסיפור בזמן עבר בלבד (לא בהווה).\n- כל עמוד: לפחות 2–3 משפטים. אסור לכתוב משפט יחיד.\n- התאם לגיל ${childAge}: ילד צעיר (עד 4) — לפחות 2–3 משפטים, קצרים וקצביים עם חזרות (קצרים, אך לא פחות משניים); ילד מבוגר יותר (5+) — עושר רגשי ומילולי רב יותר.\n- כתוב מה הילד מרגיש וחושב — לא רק מה שקורה. הטקסט חי ורגשי.\n- השתמש בשפה חמה, קצבית, ילדותית — שאלות, קריאות, חזרות מוזיקליות.\n- שם הילד מופיע באופן טבעי לאורך הסיפור — לא בכל משפט, לא רק בהתחלה.\n- אין מוסר השכל מפורש. אין נאומים. הרגש עולה מהסיפור עצמו.`;
-          storyPrompt = `You are a premium personalized children's book writer.\n\n${writingRules}\n\nChild name: ${sanitizeBrandTerms(childName)}\nChild age: ${childAge}\nChild gender: ${childGender}\nStory direction: ${sanitizeBrandTerms(storyIdea)}\nIllustration style: ${safeStyle}\n\nCharacter summary:\n${sanitizeBrandTerms(characterSummary)}\n\nCharacter consistency instructions:\n${sanitizeBrandTerms(promptCore)}\n\nReturn ONLY JSON:\n{\n  "title": "string",\n  "subtitle": "string",\n  "pages": [\n    {\n      "text": "string",\n      "imagePrompt": "string"\n    }\n  ]\n}\n\nRules:\n- Exactly 12 story pages\n- Each page text must be 35-70 words\n- The child must clearly be the hero\n- imagePrompt must describe the same illustrated storybook character consistently across all pages — same face, hair, and features in every scene. Never use "the child", "boy", or "girl" — instead use "the young storybook hero" (for a boy) or "the young storybook heroine" (for a girl). Always describe an illustrated character, never a real person or photograph.\n- Each imagePrompt must be written FROM THAT PAGE'S OWN TEXT. Name the specific action happening in that page's sentences, the place it happens, every object and prop the text mentions, and every other character present (animals, friends, family) with a brief visual description. If an imagePrompt could be swapped with another page's imagePrompt without anyone noticing, it is wrong — rewrite it.\n- Vary the camera across the twelve pages. Begin every imagePrompt with exactly one of these framings: "Wide establishing shot", "Full-body shot", "Medium shot", or "Close-up". Across the twelve pages use "Wide establishing shot" at least three times, "Full-body shot" at least three times, and "Close-up" no more than twice. Choose the framing that the page's own moment calls for — a quiet bedtime page, a running page, and a group page must not be framed alike.\n- No page numbers inside text\n- No brand names\n- Do not mention copyrighted characters or logos\n- Language: ${bookLanguage === "en" ? "Write the ENTIRE story in English only." : HEBREW_LANGUAGE_RULE} Keep imagePrompt always in English for image generation.`;
+          storyPrompt = `You are a premium personalized children's book writer.\n\n${writingRules}\n\nChild name: ${sanitizeBrandTerms(childName)}\nChild age: ${childAge}\nChild gender: ${childGender}\nStory direction: ${sanitizeBrandTerms(storyIdea)}\nIllustration style: ${safeStyle}\n\nReturn ONLY JSON:\n{\n  "title": "string",\n  "subtitle": "string",\n  "pages": [\n    {\n      "text": "string",\n      "imagePrompt": "string"\n    }\n  ]\n}\n\nRules:\n- Exactly 12 story pages\n- Each page text must be 35-70 words\n- The child must clearly be the hero\n- imagePrompt describes the SCENE ONLY — the action, the place, the props, the other characters, and the camera framing. It must NEVER describe the hero's appearance: not hair, not eyes, not skin, not face, not age, not build, not clothing colours tied to the hero's looks, not identifying marks, and never a claim such as "the same face as the previous page". The hero's identity comes from the reference photograph at illustration time, not from your words — appearance words compete with the photograph and make the child drift into a different child. Refer to the hero only as "the young storybook hero" (for a boy) or "the young storybook heroine" (for a girl) — never "the child", "boy", or "girl", and never a real person or a photograph.\n- Each imagePrompt must be written FROM THAT PAGE'S OWN TEXT. Name the specific action happening in that page's sentences, the place it happens, every object and prop the text mentions, and every other character present (animals, friends, family) with a brief visual description that keeps them clearly distinct from the hero. If an imagePrompt could be swapped with another page's imagePrompt without anyone noticing, it is wrong — rewrite it.\n- Vary the camera across the twelve pages. Begin every imagePrompt with exactly one of these framings: "Wide establishing shot", "Full-body shot", "Medium shot", or "Close-up". Across the twelve pages use "Wide establishing shot" at least three times, "Full-body shot" at least three times, and "Close-up" no more than twice. Choose the framing that the page's own moment calls for — a quiet bedtime page, a running page, and a group page must not be framed alike.\n- No page numbers inside text\n- No brand names\n- Do not mention copyrighted characters or logos\n- Language: ${bookLanguage === "en" ? "Write the ENTIRE story in English only." : HEBREW_LANGUAGE_RULE} Keep imagePrompt always in English for image generation.`;
         }
 
         // ── OpenAI call (identical for both modes) — up to 2 retries if <12 pages ──
@@ -2265,9 +2352,9 @@ async function runBookGeneration(bookId, opts = {}) {
             title:    sanitizeBrandTerms(data.title    || defaultTitle),
             subtitle: sanitizeBrandTerms(data.subtitle || defaultSubtitle),
             pages:    Array.isArray(data.pages)
-              ? data.pages.slice(0, 12).map(p => ({
+              ? data.pages.slice(0, 12).map((p, i) => ({
                   text:        sanitizeBrandTerms(String(p.text        || "").trim()),
-                  imagePrompt: sanitizeImagePrompt(String(p.imagePrompt || "").trim())
+                  imagePrompt: sanitizeImagePrompt(String(p.imagePrompt || "").trim(), `story page ${i}`)
                 }))
               : []
           };
@@ -2424,8 +2511,11 @@ async function runBookGeneration(bookId, opts = {}) {
           const appearance = (typeof entry === "string") ? entry : entry.appearance;
           if (!appearance) continue;
           if (appearance === "derived from child photo") {
-            // runtime substitution: use skinToneDescription from STEP 1
-            if (skinToneDescription) hints.push(`${hebrewRole}: ${skinToneDescription}.`);
+            // Law 1.3: the bible says this relative's looks come from the child, so
+            // point at the photo. Until 2026-12-02 this substituted
+            // skinToneDescription — the child's skin and hair spelled out in words,
+            // i.e. exactly the competing description the law forbids.
+            hints.push(`${hebrewRole}: matching the skin tone and hair colouring of the child in the reference photo.`);
           } else {
             hints.push(`${hebrewRole}: ${appearance}.`);
           }
@@ -2435,7 +2525,7 @@ async function runBookGeneration(bookId, opts = {}) {
 
       // ── Page generator — images.edit from the reference photo, only route ──
       async function generateAnyPage(pageIndex) {
-        const scene    = stripBannedNames(sanitizeImagePrompt(pages[pageIndex]?.imagePrompt || ""));
+        const scene    = stripBannedNames(sanitizeImagePrompt(pages[pageIndex]?.imagePrompt || "", `page-${pageIndex}`));
         const pageText = pages[pageIndex]?.text || "";
         console.log(`generate-full [${bookId}]: page-${pageIndex} scene: ${scene}`);
 
