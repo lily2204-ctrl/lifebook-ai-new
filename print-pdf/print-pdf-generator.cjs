@@ -56,6 +56,11 @@ try {
 // former square). The digital illustration is 1024×1536 — the same 2:3 — so it
 // fills the page with an effective crop of 1.09%, against 33% under the square.
 // That is what retired the square-as-canvas contract.
+// Upscaling vendor. Default (unset) is Replicate Real-ESRGAN, ~$0.01/page.
+// PRINT_UPSCALE=local switches to a local resample — no key, no cost, no new
+// detail. See localUpscale() for what that trade actually means.
+const LOCAL_UPSCALE = process.env.PRINT_UPSCALE === 'local';
+
 const BLEED_MM   = 3.2;
 const TRIM_W_MM  = 190;
 const TRIM_H_MM  = 285;
@@ -1190,9 +1195,35 @@ function punctuationWrap(ctx, text, maxWidth) {
 
 // ─── Replicate Real-ESRGAN upscaling ─────────────────────────────────────────
 
+// Local 4× resample — the no-key alternative to Replicate, opt-in only via
+// PRINT_UPSCALE=local (run-local.cjs --local-upscale).
+//
+// Be clear about what this is: it enlarges the pixels with high-quality
+// smoothing so the page reaches 300 DPI *nominally*, but it invents no detail.
+// Real-ESRGAN reconstructs edges; this does not. It exists so a print file can
+// be produced with no paid vendor at all, not because it is as good.
+function localUpscale(imageBuffer, label) {
+  const { createCanvas, Image } = require('canvas');
+  const img = new Image();
+  img.src = imageBuffer;
+  const w = img.width * 4, h = img.height * 4;
+  const canvas = createCanvas(w, h);
+  const ctx = canvas.getContext('2d');
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = 'high';
+  ctx.drawImage(img, 0, 0, w, h);
+  console.log(`[print-pdf] upscaled ${label} LOCALLY ${img.width}×${img.height} → ${w}×${h} — resampled, NO new detail, $0.00`);
+  return canvas.toBuffer('image/png');
+}
+
 async function upscaleImage(imageBuffer, label) {
+  if (LOCAL_UPSCALE) return localUpscale(imageBuffer, label);
+
   const token = process.env.REPLICATE_API_TOKEN;
-  if (!token) throw new Error('[print-pdf] Missing REPLICATE_API_TOKEN');
+  if (!token) throw new Error(
+    '[print-pdf] Missing REPLICATE_API_TOKEN — set it, or run with PRINT_UPSCALE=local ' +
+    '(node print-pdf/run-local.cjs <bookId> --local-upscale) to resample without a paid vendor'
+  );
 
   console.log(`[print-pdf] upscaling ${label} via Real-ESRGAN...`);
   const b64     = imageBuffer.toString('base64');
@@ -2001,7 +2032,12 @@ async function generatePrintPDF(bookId, options = {}) {
   const upscaledIllusBuffers = [];
 
   for (let i = 0; i < pilotPages; i++) {
-    const cachedUpscaled = path.join(debugDir, `page-${i}-wide-upscaled.png`);
+    // Separate cache names per vendor. A local resample and a Real-ESRGAN result
+    // are not interchangeable, and the existing cache key is the filename alone —
+    // sharing it would let a cheap resample silently stand in for the real thing
+    // on the next run, which is exactly the stale-cache trap already on record.
+    const upscaleName    = LOCAL_UPSCALE ? `page-${i}-wide-upscaled-local.png` : `page-${i}-wide-upscaled.png`;
+    const cachedUpscaled = path.join(debugDir, upscaleName);
     if (fs.existsSync(cachedUpscaled)) {
       console.log(`[print-pdf] STEP 4: page ${i} → cached upscaled`);
       upscaledIllusBuffers.push(fs.readFileSync(cachedUpscaled));
@@ -2013,7 +2049,7 @@ async function generatePrintPDF(bookId, options = {}) {
     // the page carries the entire picture.
     const { Image } = require('canvas');
     const upscaled = await upscaleImage(wideBuffers[i], `page-${i}`);
-    costEstimate += 0.01;
+    if (!LOCAL_UPSCALE) costEstimate += 0.01;
 
     // Resolution check (defensive — STEP 3 gate already guarantees split ≥ 669px)
     const upProbe = new Image(); upProbe.src = upscaled;
@@ -2027,9 +2063,9 @@ async function generatePrintPDF(bookId, options = {}) {
     else
       console.log(`[print-pdf] STEP 4: page ${i} sharpness=${sharp.toFixed(1)}, upscaled ${upProbe.width}×${upProbe.height}`);
 
-    saveDebug(debugDir, `page-${i}-wide-upscaled.png`, upscaled);
+    saveDebug(debugDir, upscaleName, upscaled);
     upscaledIllusBuffers.push(upscaled);
-    console.log(`[print-pdf] STEP 4: page ${i} upscaled (+$0.01 ~$${costEstimate.toFixed(2)}) ${elapsed(globalStart)}`);
+    console.log(`[print-pdf] STEP 4: page ${i} upscaled (${LOCAL_UPSCALE ? 'local, $0.00' : `+$0.01 ~$${costEstimate.toFixed(2)}`}) ${elapsed(globalStart)}`);
   }
   console.log(`[print-pdf] STEP 4 done ${elapsed(globalStart)}`);
 
