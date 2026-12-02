@@ -23,6 +23,13 @@ Full binding text: **LIFEBOOK_SPEC.md §1א**. Iron rules, enforced in the pilot
 3. **Never describe the child's appearance in words** in an image instruction. Words compete with the photo and cause drift. Appearance comes from the photo only — and the ban covers appearance text written by the *writing* model that then flows into the image prompt.
 4. Secondary characters must never be given the child's face.
 
+**Identity is the child's, not the photographed moment** (owner addition 2026-12-02 — applies to **every** style):
+- **Take from the photo:** face, eyes, hair, skin, age, and **permanent** identifying marks (freckles, dimples, a mole, glasses).
+- **Do not take from the photo:** food or crumbs, dirt, stains, and the momentary facial expression.
+- **Clothing follows the scene, not the photo.**
+
+This is one shared string appended to every style string — not a property of any single style. Every style inherits it.
+
 **Law 2 — exact 2:3.** Every illustration is generated directly at 2:3 portrait (1024×1536). **Measure the pixels that actually came back** — never trust the request. Not exactly 2:3 = a failure, not a silent crop. No crop may cut a head, a face or a figure; child and secondary characters stay whole inside the frame.
 
 **The check:** a comparison sheet — reference photo beside every illustration of that child at the same size — plus, per illustration, the actual returned dimensions and confirmation it came from the reference photo. **The owner's eye decides.** One failed illustration means the model or the setting failed; there is no "almost good".
