@@ -5,6 +5,7 @@
 **Read `LIFEBOOK_SPEC.md` (repo root) in full before any work.** It is the binding working document: iron rules, product architecture (two creation paths × two delivery formats), the full Bookpod print-PDF spec, and the templates workstream. If this file and LIFEBOOK_SPEC.md ever conflict — LIFEBOOK_SPEC.md wins.
 
 ## ⚠️ GOLDEN RULES
+- **The two supreme illustration laws — identity and 2:3 — override everything.** See "Two Supreme Illustration Laws" below and LIFEBOOK_SPEC.md §1א. No model and no change enters `main` without passing both, however cheap or beautiful it is.
 - **Never modify working code without the owner's explicit approval** — and only after presenting all risks.
 - Every new feature: separate Git branch + restore tag. Merge to `main` only with owner approval.
 - Before writing code: report plan (files created/changed, risks, AI-call costs) and WAIT for approval.
@@ -12,6 +13,41 @@
 - Always save intermediate artifacts to a debug folder.
 - Customer-facing book generation must finish in minutes — no Batch API, no long-running jobs in the customer path.
 - **Never `git add -A` / `git add .` in this project.** Always stage commits with an explicit file list, so live-flow files, deleted assets, or debug artifacts can never be swept into a commit by accident.
+
+## ⚠️ Two Supreme Illustration Laws — owner ruling 2026-12-02
+Full binding text: **LIFEBOOK_SPEC.md §1א**. Iron rules, enforced in the pilot and in every future change.
+
+**Law 1 — total identity of the child.** The child must be recognised *immediately* as the child in the photo, on every page and on the cover, inside the chosen style. Preserved in every illustration: face shape, eyes (shape **and** colour), nose, mouth, skin tone, hair colour/texture/length/style, **apparent age** (neither aged up nor down), and identifying marks — freckles, dimples, glasses, a missing tooth, a mole.
+1. Every illustration of the child, **cover included**, is produced by `images.edit` from the reference photo. No exceptions.
+2. **No fallback route may produce an illustration without the reference photo.** Edit fails → retry; still fails → **the book fails loudly**. Never a silent substitute, never a skipped page reported as success.
+3. **Never describe the child's appearance in words** in an image instruction. Words compete with the photo and cause drift. Appearance comes from the photo only — and the ban covers appearance text written by the *writing* model that then flows into the image prompt.
+4. Secondary characters must never be given the child's face.
+
+**Law 2 — exact 2:3.** Every illustration is generated directly at 2:3 portrait (1024×1536). **Measure the pixels that actually came back** — never trust the request. Not exactly 2:3 = a failure, not a silent crop. No crop may cut a head, a face or a figure; child and secondary characters stay whole inside the frame.
+
+**The check:** a comparison sheet — reference photo beside every illustration of that child at the same size — plus, per illustration, the actual returned dimensions and confirmation it came from the reference photo. **The owner's eye decides.** One failed illustration means the model or the setting failed; there is no "almost good".
+
+### Audit against Law 1.2 — routes that generate without the reference photo (2026-12-02)
+`USE_IMAGE_EDIT = true` (`:18`) makes `images.edit` (`:174`) the only live route, but **the text-to-image fallback is still wired in and silent.** `useEditPipeline` (`:2317`) is false if any of three things happen, and each one drops to `images.generate` with **no photo**:
+- `USE_IMAGE_EDIT` is false;
+- `croppedPhoto` is falsy (`:2300`);
+- the fetch of `croppedPhoto` throws — caught at `:2308-2311`, logs a `⚠️ FALLBACK` warning, sets `referenceBuffer = null` and **continues**, explicitly noting "no face identity. Book will still be generated."
+
+Then `generateAnyPage` (`:2420`) → `generatePageImage` (`:2344`) → **`images.generate` `:2347`** (pages), and the cover `else` branch (`:2461`) → **`images.generate` `:2464`**. Both build the child from `promptCore` **text**, so a fallback book violates Law 1.3 as well as 1.2.
+
+Second half of 1.2 — **failure is currently silent, not loud**: `generatePageImageWithRetry` (`:2425`) returns `null` after 3 attempts and the pipeline continues; and the webhook `allDone` threshold tolerates `pages.length - 2` images (fixed-bug #48), so a book missing up to 2 illustrations is still emailed as ready.
+
+Four further `images.generate` calls live on legacy endpoints, all photo-free and all still routable: `:2656` (`/api/books/:bookId/generate-images`), `:2887` (`/generate-character-reference`), `:3064` (`/generate-cover-image`), `:3116` (`/generate-image`). They are reachable from served pages — `public/generate.js`, `public/print.js` and **`public/reader.js:56`** call them.
+
+### Audit against Law 1.3 — where appearance reaches the prompt in words (2026-12-02)
+The live V2 path deliberately omits `promptCore` (comments at `:2412`, `:2455`), **but appearance words still arrive by three doors:**
+1. **Laundered through the writing model — the main leak.** The story prompt (`:2177`) feeds the writer `Character consistency instructions:\n${promptCore}` — i.e. `HAIR (exact)`, `SKIN TONE (exact)`, `EYES (exact)` from `buildCharacterPromptCore` (`:302`) — and then *instructs* it: "imagePrompt must describe the same illustrated storybook character consistently across all pages — **same face, hair, and features in every scene**". Those `imagePrompt`s go verbatim into the live edit prompt (`:2402` → `:2413`). **Measured on the 5 surviving books: 5 of 60 `imagePrompt`s carry appearance words.** Book `386` (2026-12-01) page 0 reads *"a cheerful **toddler with curly dark hair** and bright smile"* while its DNA says `hair="curly, dark"` — the exact failure mode Law 1.3 names, in production. `sanitizeImagePrompt` (`:295`) only touches brand/logo words; `softenPrompt` (`:133`) would rewrite "toddler" but **only runs on a safety-filter retry**, never on the first attempt.
+2. **`skinToneHint` (`:2409-2411`)** injects `` `Family members share the child's ${skinToneDescription}.` `` — and `skinToneDescription` is `[characterDNA.skin, characterDNA.hair].join(" and ")` (`:2109`), so it states the child's **skin and hair in words**.
+3. **`bibleHint` (`:2380-2397`)** does the same for templates: an `appearance` of `"derived from child photo"` is substituted at runtime with `skinToneDescription` (`:2391`).
+
+Also note the `STYLE_LOCK` strings themselves (`:50`) say "Keep the child's face, age, features and identity exactly as in the reference photo" — that is a *pointer* to the photo, not a description, so it is compliant and should stay.
+
+**Proposed fix (not yet implemented — awaiting approval):** stop sending `promptCore` to the writing model and forbid it from describing the character at all (it has the photo-derived identity only via the edit call); replace the `imagePrompt` rule with scene/action/props/framing only; add an appearance-word stripper that runs on the *first* attempt, not only on safety retry; and derive family-member skin tone inside the edit prompt by reference ("matching the child in the reference photo") instead of by words.
 
 ## ⚠️ DO NOT MODIFY — ALREADY DONE
 - `public/assets/branding/lifebook-logo.webp` — main logo (renamed from "lifebook new logo .webp")
