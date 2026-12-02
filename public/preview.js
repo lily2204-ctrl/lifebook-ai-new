@@ -100,7 +100,12 @@ async function pollForBook() {
       var book = data.book;
 
       // Update loading steps based on what's ready
-      var hasCharRef     = !!(book.characterReference && book.characterReference.characterPromptCore);
+      // characterDNA, not characterPromptCore: under law 1.3 (2026-12-02) the
+      // server stopped deriving prompt text from the photo analysis, so
+      // characterPromptCore is never written any more. Testing it left this
+      // permanently false, which pinned the loading screen on step 1 at 15% for
+      // the whole wait even after the story and the illustrations were done.
+      var hasCharRef     = !!(book.characterReference && book.characterReference.characterDNA);
       var hasStory       = !!(book.generatedBook && book.generatedBook.pages && book.generatedBook.pages.length > 0);
       var hasImages      = !!(book.fullImages && book.fullImages.filter(Boolean).length >= 1);
       var hasCover       = !!book.coverImage;
