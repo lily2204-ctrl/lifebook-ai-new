@@ -242,10 +242,27 @@ Line numbers above are post-guard (file is 2,545 lines). Trust the strings and t
 
 ---
 
+## Local Tools — `tools/` (branch `tools/book-monitor`)
+Operator tools that run on this Mac only. They are **not part of the website** — `server.js` never requires them, and they must never be mounted as routes on it.
+
+### book-monitor — `npm run books` → http://127.0.0.1:8123
+A dashboard of every book that currently exists: date, child, cover thumbnail, generation status, payment status, storage and database weight, plus storage/DB occupancy against the Supabase free-plan limits at the top of the page. Marking books produces a text list and nothing else.
+
+Four properties it is built to keep. Changing any of them changes what the tool *is*, so do not weaken them casually:
+- **Local only.** Binds to `127.0.0.1` explicitly, never `0.0.0.0`. Verified 2026-12-02: loopback answers 200, the LAN address `192.168.0.115:8123` is refused in 1 ms. This is not theoretical — the throwaway server used for the first review sheet bound to `*:8123` and served every customer email and cover to the whole network for a day. That is the mistake this property exists to prevent. There is no auth because there is no remote surface.
+- **Read-only, structurally.** The Supabase client is captured inside `readOnlyDb()`; the only things returned are a `select` and a storage `list`, on a frozen object. `db.delete`, `db.from` and `db.rpc` are all `undefined`, and no write method is reachable on a select builder. Acting on a marked list is a separate, deliberate step.
+- **No secrets or customer data in the source.** Credentials come from the environment at run time and are never written into the served page. Owner addresses for the "third-party email" flag come from `BOOK_MONITOR_OWNER_EMAILS` (optional — unset just disables the flag). The only thing written to disk is a cover thumbnail, in `~/Documents/lifebook-books/`, deliberately **outside the repo** so no customer image can be committed.
+- **Honest numbers.** Storage is measured by walking the bucket. The database figure is **not** the real Postgres size — supabase-js cannot ask for that without a server-side function — it is the summed byte length of the heavy columns, and the page says so. Since the images moved to Storage, that figure is tiny (0.03 MB for 5 books) and this is correct, not a broken gauge.
+
+Two things worth knowing:
+- **There is no generation-status column.** Status is derived from what the pipeline left behind (text pages, illustrations, cover): `ready` requires a cover *and* an illustration for every written page. `STATUS_COL_CANDIDATES` is probed at startup, so if such a column is ever added it is displayed as reported instead.
+- **`books.selected_format` is not what was bought.** It is the wizard pick; the Shopify webhook records the purchased format on `print_orders` and never writes it back. `1b0bf073` is the proof — its book row says `digital` while it was a `bundle` that was really printed. The card shows the `print_orders` format when one exists. Same trap applies to `books.shopify_order_id`: **null for every row ever**, including fulfilled orders, so it is useless as evidence of a real purchase. `print_orders` is the only record.
+
 ## File Structure
 ```
 server.js · CLAUDE.md · LIFEBOOK_SPEC.md · package.json
 print-pdf/            ← print track module (feature/print-pdf branch): code, debug/, output/
+tools/book-monitor/   ← local-only read-only book dashboard (`npm run books`), branch tools/book-monitor
 public/
   index.html       ← landing page, "12-page storybook"
   wizard.html/js   ← child name, age, gender, story idea, photo upload
