@@ -162,6 +162,22 @@ STEP 5: sendBookReadyEmail ONLY if purchaseUnlocked === true
 - Language detection logs: `language=Hebrew` or `language=English` at generation start.
 - Warm-up: story generation begins on crop page load to reduce perceived wait.
 
+### Measured cost — `gpt-image-2.6-sunburst`, 1024×1536 via `images.edit`
+**$0.050–0.055 per illustration → ≈ $0.70 for a full 13-illustration book** (cover + 12 pages).
+Measured 2026-12-02 across three pilot runs (`pilot-26`, `pilot-styles`, `pilot-3`) — not estimated.
+
+Method, so the number can be re-derived instead of trusted: it is computed from the `usage`
+object the API returns on every call, priced at **$5 / $8 / $30 per million tokens** for
+`input_tokens_details.text_tokens` / `input_tokens_details.image_tokens` / `output_tokens`.
+The dominant term is `output_tokens` — the generated image — so cost is driven by output size
+(1024×1536) and is nearly flat with respect to prompt length: the style strings grew
+substantially under the 2026-12-02 laws work and the price did not move.
+
+Recorded here because it was nearly lost. The per-image price of this model appears nowhere
+else in the repo, and without it the next cost question gets answered by guessing off the
+previous model's pricing — which is roughly **5× too high** (that guess produced a "$3–4 per
+book" figure for a book that actually costs $0.70).
+
 ## Print PDF Track — branch `feature/print-pdf`
 **Full spec: LIFEBOOK_SPEC.md §3. Zero impact on the digital pipeline — all print code in separate module files.**
 - Supplier: Bookpod (bookpod.co.il), print-on-demand, API + pre-paid credits.
