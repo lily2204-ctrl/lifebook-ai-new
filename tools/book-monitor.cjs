@@ -24,6 +24,11 @@
  */
 
 const { createClient } = require("@supabase/supabase-js");
+// The same gate the pipeline runs at STEP 2b, imported rather than re-typed, so
+// what this tool prints is what the engine actually decided. Owner request
+// 2026-12-07: surface it here, DISPLAY ONLY — it must not block anything, and
+// this tool cannot block anything in any case, because it only reads.
+const { scoreImagePrompts } = require("../composition-gate.js");
 
 const SUPABASE_URL = process.env.SUPABASE_URL;
 const SUPABASE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY;
@@ -74,6 +79,21 @@ function shortDate(iso) {
     if (data.generated_book?.generationFailedAt) console.log(`failed at   ${shortDate(data.generated_book.generationFailedAt)}`);
     console.log(`cover       ${data.cover_image ? "yes" : "MISSING"}`);
     console.log(`pages       ${images.filter(Boolean).length}/${pages.length} illustrated`);
+
+    // ── the prompt/overlap gate, display only ────────────────────────────────
+    // Two things it CANNOT tell you, stated so the line is not over-read: it
+    // compares words, not places, so two pages in the same kitchen described in
+    // different words score as different scenes; and a high score is a question
+    // for the eye, not a verdict.
+    if (pages.length) {
+      const g = scoreImagePrompts(pages);
+      const f = g.counts;
+      console.log(`framing     wide=${f["wide establishing shot"]} full-body=${f["full-body shot"]} medium=${f["medium shot"]} close-up=${f["close-up"]}`);
+      console.log(`overlap     worst pair ${g.worstPair ? `${g.worstPair[0]}↔${g.worstPair[1]}` : "—"} at ${(g.worstOverlap * 100).toFixed(0)}% shared content words (threshold 60%)`);
+      console.log(`gate        ${g.honoured ? "honoured" : "NOT honoured — display only, nothing was blocked"}`);
+      for (const r of g.reasons) console.log(`            · ${r}`);
+      console.log(`            (word overlap, not place — judge the two pages by eye)`);
+    }
     if (missing.length) {
       console.log(`missing     ${missing.join(", ")}`);
       console.log(`\nto fix one illustration (owner token required):`);
@@ -96,8 +116,12 @@ function shortDate(iso) {
     const pages  = r.generated_book?.pages || [];
     const images = r.full_images || [];
     const missing = missingOf(r);
+    // Display only. "—" when there is no story yet, so an empty cell is never
+    // mistaken for a perfect score.
+    const gate = pages.length ? scoreImagePrompts(pages) : null;
     return {
       id: r.book_id.substring(0, 8),
+      ovlp: gate ? `${(gate.worstOverlap * 100).toFixed(0)}%${gate.honoured ? "" : "!"}` : "—",
       child: (r.child_name || "—").substring(0, 14),
       created: shortDate(r.created_at),
       imgs: `${images.filter(Boolean).length}/${pages.length}`,
@@ -111,14 +135,17 @@ function shortDate(iso) {
 
   const shown = failedOnly ? rows.filter(r => r.measured === "FAILED") : rows;
 
-  const h = ["book", "child", "created", "imgs", "cvr", "measured", "recorded", "paid", "missing"];
-  const w = [8, 14, 16, 6, 3, 8, 8, 6, 24];
+  const h = ["book", "child", "created", "imgs", "cvr", "ovlp", "measured", "recorded", "paid", "missing"];
+  const w = [8, 14, 16, 6, 3, 5, 8, 8, 6, 24];
   const line = (c) => c.map((v, i) => String(v).padEnd(w[i])).join(" ");
   console.log(`\n${line(h)}`);
   console.log(w.map(n => "-".repeat(n)).join(" "));
   for (const r of shown) {
-    console.log(line([r.id, r.child, r.created, r.imgs, r.cover, r.measured, r.recorded, r.paid, r.missing.join(",") || "—"]));
+    console.log(line([r.id, r.child, r.created, r.imgs, r.cover, r.ovlp, r.measured, r.recorded, r.paid, r.missing.join(",") || "—"]));
   }
+  console.log(`\novlp = worst pair of imagePrompts sharing content words; "!" = the gate`);
+  console.log(`       reported something. Display only — it never blocked a book. It`);
+  console.log(`       compares WORDS, not places, so it is a hint for the eye.`);
 
   const failed = rows.filter(r => r.measured === "FAILED");
   const paidFailed = failed.filter(r => r.paid === "paid");

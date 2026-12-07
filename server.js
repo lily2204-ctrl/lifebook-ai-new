@@ -11,6 +11,7 @@ import { Resend } from "resend";
 import bcrypt from "bcryptjs";
 import jwt    from "jsonwebtoken";
 import { scoreImagePrompts } from "./composition-gate.js";
+import { RATE_LIMIT_MAX_ATTEMPTS, isRateLimit, rateLimitWaitMs } from "./ratelimit.js";
 // Law 1.3 — the appearance filter. Imported for the same reason law 3 is: the
 // test imports this file, so the rule proved by the test is the rule that runs.
 import { stripAppearanceWords, findTruncation } from "./law1.js";
@@ -391,7 +392,9 @@ function softenPrompt(prompt) {
 // Image-to-image generation using openai.images.edit
 // referenceBuffer: Buffer of the cropped photo (PNG/JPEG)
 // scenePrompt: STYLE_LOCK + scene description + "Portrait orientation."
-async function generatePageImageV2(referenceBuffer, scenePrompt, attempt = 0) {
+// Rate-limit rule and wait live in ratelimit.js so a test can exercise the
+// live rule rather than a re-typed copy of it.
+async function generatePageImageV2(referenceBuffer, scenePrompt, attempt = 0, rateAttempt = 0) {
   const isSafety = (msg) =>
     typeof msg === "string" &&
     (msg.includes("safety system") || msg.includes("content_policy") || msg.includes("rejected") || msg.includes("moderation_blocked"));
@@ -407,13 +410,26 @@ async function generatePageImageV2(referenceBuffer, scenePrompt, attempt = 0) {
     });
     return resp;
   } catch (err) {
+    // Rate limit first: it is not a safety refusal and must not consume the
+    // generic error budget, because the prompt is fine and only time will fix
+    // it. Its own counter, so a throttled book waits instead of failing.
+    if (isRateLimit(err)) {
+      if (rateAttempt < RATE_LIMIT_MAX_ATTEMPTS) {
+        const waitMs = rateLimitWaitMs(err, rateAttempt);
+        console.warn(`[image-edit] rate limited (429) — waiting ${Math.round(waitMs/1000)}s then retrying (rate attempt ${rateAttempt+1}/${RATE_LIMIT_MAX_ATTEMPTS})`);
+        await new Promise(r => setTimeout(r, waitMs));
+        return generatePageImageV2(referenceBuffer, scenePrompt, attempt, rateAttempt + 1);
+      }
+      console.error(`[image-edit] still rate limited after ${RATE_LIMIT_MAX_ATTEMPTS} waits — giving up on this attempt`);
+      throw err;
+    }
     if (isSafety(err?.message) && attempt < 2) {
       console.warn(`[image-edit] Safety filter triggered (attempt ${attempt+1}), retrying with softened prompt`);
-      return generatePageImageV2(referenceBuffer, softenPrompt(scenePrompt), attempt + 1);
+      return generatePageImageV2(referenceBuffer, softenPrompt(scenePrompt), attempt + 1, rateAttempt);
     }
     if (!isSafety(err?.message) && attempt < 3) {
       await new Promise(r => setTimeout(r, 2000 * (attempt + 1)));
-      return generatePageImageV2(referenceBuffer, scenePrompt, attempt + 1);
+      return generatePageImageV2(referenceBuffer, scenePrompt, attempt + 1, rateAttempt);
     }
     throw err;
   }
@@ -3116,14 +3132,21 @@ async function runBookGeneration(bookId, opts = {}) {
 
       console.log(`generate-full [${bookId}]: STEP 3+4a done — cover + priority images saved ${elapsed()}`);
 
-      // שלב 4ב: שאר התמונות (3-16) בbatches של 3
-      // שלב 4ב: שאר התמונות — 5 במקביל, כל תמונה נשמרת מיד כשמוכנה
+      // שלב 4ב: שאר התמונות — במקביל, כל תמונה נשמרת מיד כשמוכנה
       const remaining = [];
       for (let i = 2; i < pages.length; i++) {
         if (!fullImages[i]) remaining.push(i);
       }
 
-      const BATCH_SIZE = 5;
+      // 6 instead of 5 — owner request 2026-12-07. Stated honestly: with 12
+      // pages, 10 illustrations remain here, so this is 6+4 where it used to be
+      // 5+5 — still two waves, so the saving is only the difference between the
+      // slowest image of a wave of 4 and of a wave of 5. It is not a halving.
+      // The reason to raise it at all is that it costs nothing and the 429 wait
+      // added in generatePageImageV2 now absorbs the extra concurrency instead
+      // of failing a page. Raising it further should wait until a 429 has
+      // actually been observed and the wait seen to work.
+      const BATCH_SIZE = 6;
       for (let batchStart = 0; batchStart < remaining.length; batchStart += BATCH_SIZE) {
         const batch = remaining.slice(batchStart, batchStart + BATCH_SIZE);
 
