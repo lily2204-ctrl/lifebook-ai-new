@@ -11,6 +11,15 @@ import { Resend } from "resend";
 import bcrypt from "bcryptjs";
 import jwt    from "jsonwebtoken";
 import { scoreImagePrompts } from "./composition-gate.js";
+// Law 3 (LIFEBOOK_SPEC.md §1ב). Imported, never re-typed: the owner chose this
+// configuration by reading real texts out of tools/writing-experiment.cjs, and
+// that harness imports this same file. A rule proved in an experiment and then
+// copied into production is a rule that drifts.
+import {
+  law3Rules, law3SampleBlock, buildEditorPrompt, buildFixWordsPrompt,
+  measure as measureLaw3, law3Failures, formatMeasurement,
+  measureAgeLanguage, findSoundWords, diffWords, mergeEditedText,
+} from "./law3.js";
 
 // ── Image model ──────────────────────────────────────────────────────────────
 // Supreme illustration law 1 (LIFEBOOK_SPEC.md §1א): every illustration of the
@@ -54,6 +63,50 @@ const supabase = createClient(
   process.env.SUPABASE_SERVICE_ROLE_KEY
 );
 
+// ── The writing models ───────────────────────────────────────────────────────
+// The owner chose this configuration ("גרסה כ'") by reading real texts out of
+// tools/writing-experiment.cjs, and the names match that harness exactly
+// (STRONG_MODEL there) so the same env var moves both.
+//
+// The editor defaults to the same model as the writer because that is what was
+// measured; it is a separate var only so a cheaper editor can be tried without
+// touching the writer, which is the half the owner approved by eye.
+const WRITER_MODEL = process.env.WRITER_MODEL || "gpt-6.2-sol";
+const EDITOR_MODEL = process.env.EDITOR_MODEL || WRITER_MODEL;
+
+// Writer and editor calls. Three things differ from the old gpt-4o-mini call
+// and all three are load-bearing:
+//  1. NO `temperature` — the reasoning models reject it outright.
+//  2. `max_completion_tokens: 16000`. A reasoning model spends the cap on
+//     thinking before it emits a single visible token, so a cap that looks
+//     generous for 12 short pages is not. Measured: at 400 the gpt-6 family
+//     returned EMPTY, with no error — a silent blank story.
+//  3. Usage is logged per call, so a book's story cost can be read off the log
+//     instead of estimated. Reasoning tokens are billed as output and are
+//     invisible in `completion_tokens` alone, so they are printed separately.
+async function callWriter(model, prompt, label, bookId) {
+  const t0 = Date.now();
+  const r = await openai.chat.completions.create({
+    model,
+    response_format: { type: "json_object" },
+    messages: [{ role: "user", content: prompt }],
+    max_completion_tokens: 16000,
+  });
+  const u = r.usage || {};
+  console.log(`generate-full [${bookId}]: ${label} [${model}] ${Math.round((Date.now() - t0) / 1000)}s — in ${u.prompt_tokens || 0} out ${u.completion_tokens || 0}` +
+    `${u.completion_tokens_details?.reasoning_tokens ? ` (reasoning ${u.completion_tokens_details.reasoning_tokens})` : ""}`);
+  return r;
+}
+
+// Same call, parsed. A malformed body returns {} rather than throwing, because
+// every caller already treats "wrong number of pages" as "discard this round
+// and keep what I had" — and an empty object is wrong in exactly that way.
+async function callWriterJson(model, prompt, label, bookId) {
+  const r = await callWriter(model, prompt, label, bookId);
+  try { return JSON.parse(r.choices?.[0]?.message?.content || "{}"); }
+  catch { return {}; }
+}
+
 // ── Image-to-image identity pipeline helpers ──────────────────────────────────
 // Law 1.3 draws a line between a POINTER at the reference photograph and a
 // DESCRIPTION of what is in it. A pointer is allowed and useful; a description
@@ -63,6 +116,96 @@ const IDENTITY_POINTER =
   "The hero is the child in the reference photograph. Identity comes from that " +
   "photograph alone — never from a written description of hair, eyes, skin, " +
   "face or age.";
+
+// ── Rules for the WRITING model, shared by both story prompts ───────────────
+// Wizard and template mode both get these, defined once so the two prompts
+// cannot drift apart. Measured on the 2026-12-03 test book, which is why the
+// wording is this blunt — see the comment on each.
+
+// Owner ruling 2026-12-03. The first version of this rule said "either name
+// what the hands hold, or state plainly that they hold nothing", and offered
+// example phrasings. Measured over 12 pages: 7 assigned the hands through a
+// verb (petting, stirring, holding the kite string), 5 left them unassigned
+// (running, lying, standing near a table, peering into the oven, looking out
+// of the window), and ZERO ever used the "holds nothing" half. A choice the
+// model can decline is a choice it declines, so the escape hatch is now a
+// fixed required phrase instead of an invitation.
+const HANDS_RULE =
+  `- MANDATORY on every single imagePrompt, no exceptions: say what the hero's hands are doing. ` +
+  `If the hands hold, touch or carry something, name it. If they do not, write the exact words "hands empty and relaxed". ` +
+  `An imagePrompt that describes running, lying, sitting, standing or looking and says nothing about the hands is incomplete — fix it before you return it. ` +
+  `The reason is concrete: the illustrator is forbidden to invent props, so a hand you leave unassigned is drawn empty and awkward, ` +
+  `and in an earlier test an unassigned hand was filled with an ice cream the story never mentioned.`;
+
+// Owner ruling 2026-12-03. On the test book the writing model never mentioned
+// clothing at all, so the illustrator invented it per page — a green cloak and
+// a leather jerkin for a story about baking cookies in a kitchen. Clothing is
+// explicitly NOT part of law 1.3: identity comes from the photograph, clothing
+// comes from the story. So the fix is to make the writer decide it, once.
+const OUTFIT_RULE =
+  `- Dress the hero in ONE outfit for the whole book. Write the outfit in ENGLISH, always — like imagePrompt and unlike every other field, ` +
+  `even when the story itself is in Hebrew. (Measured 2026-12-03: left unsaid, the model wrote the outfit in Hebrew to match the story, ` +
+  `the English imagePrompts could not repeat a Hebrew phrase, and the outfit reached 0 of 12 pages.) ` +
+  `Choose clothes that suit the story's world, season and everyday life ` +
+  `(for example "a mustard-yellow jumper and blue dungarees"), and repeat that same outfit phrase word for word inside EVERY imagePrompt, ` +
+  `so the hero wears the same clothes on every page. ` +
+  `Two exceptions are NOT optional, they are REQUIRED whenever the scene matches. ` +
+  `(1) If the hero is in bed, under a blanket, falling asleep or asleep, the imagePrompt must say pyjamas — never the main outfit. ` +
+  `(2) If the hero is out in rain or snow, the imagePrompt must add a coat and boots over the main outfit. ` +
+  `(Measured 2026-12-03: offered as a permission rather than an obligation, the model dressed a child lying in bed with eyes closed in a ` +
+  `jumper and dungarees, because repeating the main outfit everywhere was the simpler instruction to follow.) ` +
+  `After such a scene return to the main outfit. ` +
+  `Never invent a costume unrelated to the story: a child baking in a kitchen does not wear an adventurer's cloak.`;
+
+// The two rules above ask the model to repeat a phrase inside twelve separate
+// prose paragraphs, and measured over three runs on the same book it obeys
+// erratically: the outfit reached 11 of 11 imagePrompts in one run and 0 of 12
+// in the next, with nothing changed but the sampling. Where a schema is
+// available the wizard therefore asks for the outfit and the hands as their own
+// named fields and SPLICES them into the imagePrompt in code — see
+// composeImagePrompt(). Filling a named slot is a thing the model does
+// reliably; repeating itself twelve times is not. Template mode has no schema
+// of ours (it lives in each DB skeleton) and keeps the prose rules above.
+const OUTFIT_FIELD_RULE =
+  `- "outfit" and "hands" are ENGLISH fields, always, exactly like imagePrompt, even when the story itself is in Hebrew. ` +
+  `(Measured 2026-12-03, twice: left to its own judgement the model wrote the outfit in Hebrew to match the story, and the Hebrew ` +
+  `went straight into the English illustration instruction — where Hebrew letters invite the illustrator to draw lettering, which is ` +
+  `forbidden on every page. Write them in English even if every other field is Hebrew.)\n` +
+  `- "outfit" (book level) is the ONE outfit the hero wears through the book. Choose clothes that suit the story's world, ` +
+  `season and everyday life — for example "a mustard-yellow jumper and blue dungarees". Never a costume unrelated to the story: ` +
+  `a child baking in a kitchen does not wear an adventurer's cloak.\n` +
+  `- "outfit" on a PAGE is normally an empty string, meaning the hero wears the book outfit. Fill it only when the scene itself ` +
+  `demands different clothes, and then it is REQUIRED, not optional: pyjamas whenever the hero is in bed, under a blanket, ` +
+  `falling asleep or asleep; a coat and boots over the outfit out in rain or snow; a swimsuit in the sea. ` +
+  `After such a scene the next page returns to an empty string. ` +
+  `Do NOT write clothing inside imagePrompt — the outfit fields are the only place clothing belongs, and it is added to the ` +
+  `illustration instruction for you.`;
+
+const HANDS_FIELD_RULE =
+  `- "hands" on every page completes the sentence "The hero's hands are ___". Name what they hold, touch or carry ` +
+  `("holding the kite string tightly", "cradling the little fox", "pressing a cookie cutter into the dough"). ` +
+  `If they hold nothing, write exactly "empty and relaxed". It is never blank. ` +
+  `The reason is concrete: the illustrator is forbidden to invent props, so a hand left unassigned is drawn awkward or filled in — ` +
+  `in an earlier test an unassigned hand was given an ice cream the story never mentioned. ` +
+  `A passive page is where this matters most: lying, dreaming, waking and standing still all need the hands named.`;
+
+// Splices the writer's two fields into the scene text, so the illustration
+// instruction always carries both however the prose came out. Skips either one
+// when the scene already says it, to avoid "...holding the kite string tightly
+// as they laugh. The hero's hands are holding the kite string tightly."
+function composeImagePrompt(scene, pageOutfit, hands) {
+  let out = String(scene || "").trim();
+  if (out && !/[.!?]$/.test(out)) out += ".";
+  const outfit = String(pageOutfit || "").trim();
+  if (outfit && !out.toLowerCase().includes(outfit.toLowerCase())) {
+    out += ` The hero is wearing ${outfit}.`;
+  }
+  const h = String(hands || "").trim().replace(/^the hero's hands are\s+/i, "").replace(/\.$/, "");
+  if (h && !out.toLowerCase().includes(h.toLowerCase())) {
+    out += ` The hero's hands are ${h}.`;
+  }
+  return out;
+}
 
 // ── Rules shared by every style ─────────────────────────────────────────────
 // These used to be copy-pasted into each STYLE_LOCK entry (NO_TEXT) or missing
@@ -1638,7 +1781,25 @@ app.post("/api/books/create", async (req, res) => {
       childGender:       rawInput.childGender         || "",
       storyIdea:         cleanInput.storyIdea         || "",
       illustrationStyle: cleanInput.illustrationStyle || "Soft Storybook",
-      language:          rawInput.language === "en" ? "en" : "he",
+      // ENGLISH IS OFF — owner ruling 2026-12-03. Not because English is
+      // broken, but because it is UNMEASURED: law 3 (LIFEBOOK_SPEC.md §1ב) is
+      // asked for in every language — law3Rules() is phrased relative to "the
+      // story's language" — but every checker in law3.js reads Hebrew. So an
+      // English book would get the rules requested and nothing enforced: no
+      // hard-word list, no sentence-length limit, no emotion-label check, and
+      // the replacement stage skipped. The measured gap between asking and
+      // enforcing is the whole reason this work exists — on 2026-12-03 the
+      // editor, handed requirement 10 in full, fixed ZERO hard words until a
+      // blocking check was put behind it. Shipping an English book now would
+      // ship exactly the quality the owner rejected.
+      //
+      // The gate is here, server-side, rather than only in the wizard, because
+      // a hidden button is a suggestion and this is a rule.
+      // To turn English back on: write the English checkers (word list,
+      // sentence splitter, tense and emotion detectors), prove them on real
+      // English text the way the Hebrew ones were proved, then delete this line
+      // and un-hide the toggle in public/wizard.html.
+      language:          "he",
       croppedPhoto:      croppedPhotoVal,
       originalPhoto:     originalPhotoVal,
       customerEmail:     rawInput.customerEmail       || "",
@@ -2252,26 +2413,52 @@ async function buildTemplateStoryPrompt(templateSlug, inputs, bookLanguage) {
   const langRule = (bookLanguage || "he") === "en"
     ? "- Language: Write the ENTIRE story in English only."
     : `- Language: ${HEBREW_LANGUAGE_RULE}\n- כתוב עברית טבעית ומדוברת כפי שהורה ישראלי מקריא לילדו; הימנע מתרגומי־מילה ומצירופים לא טבעיים (כמו \'זה יומנו\').`;
-  // The tense rule is shared with the wizard prompt: the skeletons say nothing
-  // about tense either, so template books drift into the present the same way.
-  // The wizard's emotion rule is deliberately NOT copied here — dad-hero and
-  // ethiopia-roots name emotions in their plot beats, so it would argue with the
-  // skeleton rather than inherit cleanly, and it needs its own measurement on a
-  // real template book first.
-  const writingRules = `כללי כתיבה חשובים:\n- בדיוק 12 עמודים — לא פחות, לא יותר.\n- כתוב את כל הסיפור בזמן עבר בלבד (לא בהווה).\n- כל עמוד: לפחות 2–3 משפטים. אסור לכתוב משפט יחיד.\n- התאם לגיל ${inputs.childAge || ""}: ילד צעיר (עד 4) — לפחות 2–3 משפטים, קצרים וקצביים עם חזרות (קצרים, אך לא פחות משניים); ילד מבוגר יותר (5+) — עושר רגשי ומילולי רב יותר.\n- כתוב מה הילד מרגיש וחושב — לא רק מה שקורה. הטקסט חי ורגשי.\n- השתמש בשפה חמה, קצבית, ילדותית — שאלות, קריאות, חזרות מוזיקליות.\n- שם הילד מופיע באופן טבעי לאורך הסיפור — לא בכל משפט, לא רק בהתחלה.\n- אין מוסר השכל מפורש. אין נאומים. הרגש עולה מהסיפור עצמו.\n${langRule}`;
+  // Owner ruling 2026-12-03: **law 3 applies to every book**, so the template
+  // path gets the identical rules block as the wizard — the same law3Rules()
+  // call, not a copy of it. The old hand-written block was DELETED, not
+  // overridden: like the wizard's, it asked for the opposite of requirements 2
+  // and 4 ("כתוב מה הילד מרגיש וחושב", "שאלות, קריאות") and set a page length
+  // that requirement 8 contradicts.
+  //
+  // The previous note here said the emotion rule was deliberately NOT copied to
+  // templates, because dad-hero and ethiopia-roots name emotions in their plot
+  // beats and it "would argue with the skeleton". That reasoning is now
+  // overruled, and the reason it was wrong is worth keeping: a skeleton naming
+  // an emotion as a PLOT BEAT ("the child is afraid of the dark") is not the
+  // same thing as the PROSE labelling the feeling ("he felt afraid"). Law 3
+  // bans the second, never the first — requirement 2 asks for the emotion to be
+  // shown in action, which is exactly what a beat like that needs. There was no
+  // conflict to protect the skeletons from.
+  //
+  // What a template book still does NOT get is any check: the skeletons set
+  // their own page structure in the DB, so the measured gates below run on the
+  // wizard path only. A template book gets law 3 asked for, not enforced.
+  const writingRules = `${law3Rules(inputs.childAge || "", inputs.childGender || "", bookLanguage)}\n\n${langRule}`;
 
-  // The hands rule, copied from the wizard prompt by the same test the tense rule
-  // passed and the emotion rule failed: does it argue with the skeletons? It does
-  // not — none of the three skeletons (dad-hero, allergy-hero, ethiopia-roots)
-  // says anything about hands. It has to be here, because the closed-scene string
-  // it answers is NOT mode-specific: NO_EXTRAS is appended by buildStyleLock, so
-  // template illustrations are already forbidden to invent a prop. Without this
-  // line a template book gets the prohibition without the instruction that makes
-  // it survivable, and empty hands come back drawn empty and awkward.
+  // The hands and outfit rules, shared verbatim with the wizard prompt rather
+  // than copied, so the two modes cannot drift. Both earned their place here by
+  // the same test the tense rule passed and the emotion rule failed: do they
+  // argue with the skeletons? They do not — none of the three (dad-hero,
+  // allergy-hero, ethiopia-roots) says anything about hands or clothing.
+  // The hands rule in particular HAS to be here, because the prohibition it
+  // answers is not mode-specific: NO_EXTRAS is appended by buildStyleLock, so
+  // template illustrations are already forbidden to invent a prop. Without it a
+  // template book gets the prohibition without the instruction that makes it
+  // survivable, and empty hands come back drawn empty and awkward.
+  // Note the one thing template mode does NOT get: the "outfit" and
+  // "coverMoment" JSON fields. Those require the response schema, which lives in
+  // each skeleton in the DB, not in code. Templates therefore get outfit
+  // CONSISTENCY (the same phrase repeated into every imagePrompt) but not the
+  // stored outfit that survives a single-page regeneration.
   // English, like the imagePrompts themselves.
-  const handsRule = `\n\nIllustration instruction rule:\n- Every imagePrompt must say what the hero's hands are doing. Either name what the hands hold, or state plainly that they hold nothing — "hands open at her sides", "arms wrapped around her knees", "one hand resting on the windowsill". The illustrator is forbidden to invent props, so a hand you leave unassigned stays empty and awkward; a hand you describe is drawn exactly as you describe it.`;
+  const handsRule = `\n\nIllustration instruction rules:\n${HANDS_RULE}\n${OUTFIT_RULE}`;
 
-  const prompt = `${writingRules}${handsRule}\n\n${filledSkeleton}`;
+  // The sample page sits between the rules and the skeleton, i.e. AFTER law 3
+  // and BEFORE the plot: it demonstrates the manner law 3 asks for, and the
+  // skeleton that follows supplies the plot it must not copy. It is part of the
+  // configuration the owner approved (arm `example`), and law 3 applies to every
+  // book — so the template path gets it from the same function the wizard uses.
+  const prompt = `${writingRules}${handsRule}\n${law3SampleBlock(bookLanguage)}\n${filledSkeleton}`;
 
   // skinToneSource: "child" (default) or "fixed" (template overrides child's skin tone)
   const skinToneSource = tmpl.input_schema?.skinToneSource || "child";
@@ -2294,6 +2481,31 @@ async function buildTemplateStoryPrompt(templateSlug, inputs, bookLanguage) {
 // that one illustration, through the same prompts and the same laws.
 // (Body indentation is unchanged from the IIFE on purpose, so the diff shows
 // the move and nothing else.)
+// ── What the customer is told is happening, and it is true ───────────────────
+// The waiting screen used to INFER the stage from what had reached the DB, and
+// after the law-3 work that inference became a lie in the one place it is most
+// visible. `generatedBook` is written once, AFTER the editor and the
+// replacement rounds, so during write → edit → fix — three to five reasoning
+// calls, minutes, the longest single stretch of the whole pipeline — the
+// database still says "no story" and the tracker still says "writing the
+// story". That is the frozen bar: not a broken animation, a missing fact.
+//
+// So the server states its stage instead of letting the client guess. In
+// memory, not in the DB: generation runs in a background task in THIS process,
+// so a Map is exactly as current as the work itself and needs no migration. A
+// restart loses the entry — and also kills the generation it described, so
+// there is nothing to be stale about.
+const genStage = new Map();
+function setGenStage(bookId, stage, detail = "") {
+  genStage.set(bookId, { stage, detail, at: Date.now() });
+}
+// Dropped an hour after the last update. A book takes minutes; anything older
+// is a finished or dead run, and the client falls back to reading the DB.
+setInterval(() => {
+  const cutoff = Date.now() - 60 * 60 * 1000;
+  for (const [id, v] of genStage) if (v.at < cutoff) genStage.delete(id);
+}, 10 * 60 * 1000).unref();
+
 async function runBookGeneration(bookId, opts = {}) {
     try {
       const book = await getBook(bookId);
@@ -2314,10 +2526,17 @@ async function runBookGeneration(bookId, opts = {}) {
       const isHebrewBook = bookLanguage === "he" || /[\u0590-\u05FF]/.test(childName + storyIdea);
       console.log(`generate-full [${bookId}]: language=${bookLanguage} (isHebrew=${isHebrewBook}) — imagePrompts always in English`);
 
+      setGenStage(bookId, "analyzing");
+
       // ── STEP 1: Character reference (photo → DNA + prompt core) ──────────────
       let characterReference = book.characterReference || null;
 
-      if (!characterReference && croppedPhoto) {
+      // `!opts.dumpPromptsOnly` first: a dry run must cost NOTHING, and this is a
+      // vision call — the one paid call that sits upstream of the prompt the dry
+      // run exists to print. The writer prompt does not read characterDNA at all
+      // (law 1.3 removed the derived prompt text), so skipping STEP 1 cannot
+      // change a single character of what gets dumped.
+      if (!opts.dumpPromptsOnly && !characterReference && croppedPhoto) {
         try {
           const dnaCompletion = await openai.chat.completions.create({
             model: "gpt-4o-mini",
@@ -2365,7 +2584,13 @@ async function runBookGeneration(bookId, opts = {}) {
       console.log(`generate-full [${bookId}]: STEP 1 done — character reference ready ${elapsed()}`);
 
       // ── STEP 2: Generate story text ───────────────────────────────────────────
-      if (!book.generatedBook?.pages?.length) {
+      // `opts.dumpPromptsOnly ||` so a dry run works on ANY book, including one
+      // that already has a story. Without it the dump would be reachable only on
+      // a book that has never been generated — and the obvious way to get one is
+      // to generate a book, which is the thing the dry run is meant to come
+      // before. The dump returns before the model call either way, so an existing
+      // story is read but never touched.
+      if (opts.dumpPromptsOnly || !book.generatedBook?.pages?.length) {
 
         // Determine mode from the caller's options (default: custom — no existing behaviour changes)
         let mode             = opts.mode            || 'custom';
@@ -2393,27 +2618,46 @@ async function runBookGeneration(bookId, opts = {}) {
         // ── custom mode (default, and fallback from template) ──────────────────
         if (mode !== 'template') {
           console.log(`generate-full [${bookId}]: STEP 2 mode=custom`);
-          // The tense rule was added 2026-09-22 after reading real books rather than
-          // guessing. The prompt said nothing about tense at all, so the model fell
-          // to its Hebrew default — present — and drifted mid-page. Adding one line
-          // cut present-tense verbs from 46% to 8%.
+          // Law 3 replaces the old hand-written writingRules block, which was
+          // DELETED rather than overridden (owner ruling 2026-12-03). It did not
+          // merely fail to ask for law 3 — it asked for the opposite, in three
+          // lines: "כתוב מה הילד מרגיש וחושב" (requirement 2 bans emotion
+          // labels), "שאלות, קריאות" (requirement 4 bans narrator exclamations),
+          // and "35-70 words" per page (requirement 8 is 15-30 / 25-45 / 40-70
+          // by age). An override stacked on top would have left the model
+          // holding two contradictory instructions and picking one.
           //
-          // A second line was tried in the same session and REJECTED, so that nobody
-          // spends the afternoon again: an extra rule aimed at the "verb + emotion
-          // noun" habit ("said happily") did nothing, in either phrasing — quoting
-          // the banned collocations, or naming none and describing the alternative.
-          // Against a control differing by exactly that line, n=20 per arm and ~1,200
-          // sentences each: z = -0.306, p = 0.76. The drop in emotion labels that
-          // first looked like its work (9% -> 6%) was the tense rule all along.
-          // If this is revisited, the lever to try is the existing line at the end
-          // of this block — "הרגש עולה מהסיפור עצמו" — not a new line beside it.
-          const writingRules = `כללי כתיבה חשובים:\n- בדיוק 12 עמודים — לא פחות, לא יותר.\n- כתוב את כל הסיפור בזמן עבר בלבד (לא בהווה).\n- כל עמוד: לפחות 2–3 משפטים. אסור לכתוב משפט יחיד.\n- התאם לגיל ${childAge}: ילד צעיר (עד 4) — לפחות 2–3 משפטים, קצרים וקצביים עם חזרות (קצרים, אך לא פחות משניים); ילד מבוגר יותר (5+) — עושר רגשי ומילולי רב יותר.\n- כתוב מה הילד מרגיש וחושב — לא רק מה שקורה. הטקסט חי ורגשי.\n- השתמש בשפה חמה, קצבית, ילדותית — שאלות, קריאות, חזרות מוזיקליות.\n- שם הילד מופיע באופן טבעי לאורך הסיפור — לא בכל משפט, לא רק בהתחלה.\n- אין מוסר השכל מפורש. אין נאומים. הרגש עולה מהסיפור עצמו.`;
-          storyPrompt = `You are a premium personalized children's book writer.\n\n${writingRules}\n\nChild name: ${sanitizeBrandTerms(childName)}\nChild age: ${childAge}\nChild gender: ${childGender}\nStory direction: ${sanitizeBrandTerms(storyIdea)}\nIllustration style: ${safeStyle}\n\nReturn ONLY JSON:\n{\n  "title": "string",\n  "subtitle": "string",\n  "pages": [\n    {\n      "text": "string",\n      "imagePrompt": "string"\n    }\n  ]\n}\n\nRules:\n- Exactly 12 story pages\n- Each page text must be 35-70 words\n- The child must clearly be the hero\n- imagePrompt describes the SCENE ONLY — the action, the place, the props, the other characters, and the camera framing. It must NEVER describe the hero's appearance: not hair, not eyes, not skin, not face, not age, not build, not clothing colours tied to the hero's looks, not identifying marks, and never a claim such as "the same face as the previous page". The hero's identity comes from the reference photograph at illustration time, not from your words — appearance words compete with the photograph and make the child drift into a different child. Refer to the hero only as "the young storybook hero" (for a boy) or "the young storybook heroine" (for a girl) — never "the child", "boy", or "girl", and never a real person or a photograph.\n- Each imagePrompt must be written FROM THAT PAGE'S OWN TEXT. Name the specific action happening in that page's sentences, the place it happens, every object and prop the text mentions, and every other character present (animals, friends, family) with a brief visual description that keeps them clearly distinct from the hero. If an imagePrompt could be swapped with another page's imagePrompt without anyone noticing, it is wrong — rewrite it.\n- Every imagePrompt must say what the hero's hands are doing. Either name what the hands hold, or state plainly that they hold nothing — "hands open at her sides", "arms wrapped around her knees", "one hand resting on the windowsill". The illustrator is forbidden to invent props, so a hand you leave unassigned stays empty and awkward; a hand you describe is drawn exactly as you describe it.\n- Vary the camera across the twelve pages. Begin every imagePrompt with exactly one of these framings: "Wide establishing shot", "Full-body shot", "Medium shot", or "Close-up". Across the twelve pages use "Wide establishing shot" at least three times, "Full-body shot" at least three times, and "Close-up" no more than twice. Choose the framing that the page's own moment calls for — a quiet bedtime page, a running page, and a group page must not be framed alike.\n- No page numbers inside text\n- No brand names\n- Do not mention copyrighted characters or logos\n- Language: ${bookLanguage === "en" ? "Write the ENTIRE story in English only." : HEBREW_LANGUAGE_RULE} Keep imagePrompt always in English for image generation.`;
+          // History worth keeping from the deleted block, so the ground is not
+          // re-walked: the tense rule (2026-09-22) cut present-tense verbs from
+          // 46% to 8% and survives as requirement 5. A separate line aimed at
+          // the "said happily" habit was measured and REJECTED — n=20 per arm,
+          // ~1,200 sentences, z = -0.306, p = 0.76 — the emotion drop that
+          // looked like its work was the tense rule all along. What finally
+          // moved emotion labels to zero was not a better sentence but the
+          // editor pass plus a blocking check.
+          const writingRules = law3Rules(childAge, childGender, bookLanguage);
+          storyPrompt = `You are a premium personalized children's book writer.\n\n${writingRules}\n\nChild name: ${sanitizeBrandTerms(childName)}\nChild age: ${childAge}\nChild gender: ${childGender}\nStory direction: ${sanitizeBrandTerms(storyIdea)}\nIllustration style: ${safeStyle}\n${law3SampleBlock(bookLanguage)}\nReturn ONLY JSON:\n{\n  "title": "string",\n  "subtitle": "string",\n  "outfit": "string",\n  "coverMoment": "string",\n  "pages": [\n    {\n      "text": "string",\n      "imagePrompt": "string",\n      "outfit": "string",\n      "hands": "string"\n    }\n  ]\n}\n\nRules:\n- Exactly 12 story pages\n- The child must clearly be the hero\n- imagePrompt describes the SCENE ONLY — the action, the place, the props, the other characters, and the camera framing. It must NEVER describe the hero's appearance: not hair, not eyes, not skin, not face, not age, not build, not identifying marks, and never a claim such as "the same face as the previous page". Clothing is the one thing that is not part of identity — it comes from the story, not from the photograph — and it has its own fields, so keep it out of imagePrompt too. The hero's identity comes from the reference photograph at illustration time, not from your words — appearance words compete with the photograph and make the child drift into a different child. Refer to the hero only as "the young storybook hero" (for a boy) or "the young storybook heroine" (for a girl) — never "the child", "boy", or "girl", and never a real person or a photograph.\n- Each imagePrompt must be written FROM THAT PAGE'S OWN TEXT. Name the specific action happening in that page's sentences, the place it happens, every object and prop the text mentions, and every other character present (animals, friends, family) with a brief visual description that keeps them clearly distinct from the hero. If an imagePrompt could be swapped with another page's imagePrompt without anyone noticing, it is wrong — rewrite it.\n${HANDS_FIELD_RULE}\n${OUTFIT_FIELD_RULE}\n- "coverMoment" is EXTRA and is NOT one of the twelve pages. Do not spend a page on it and do not shorten the story for it: the "pages" array must still contain exactly 12 entries, and coverMoment re-uses a moment that already happens on one of them. (Measured 2026-12-03: without this sentence the model returned 11 pages three attempts running, having quietly given the twelfth to the cover.) It is ONE single representative moment from the story, for the cover illustration. Write it exactly like an imagePrompt — action, place, props, other characters, camera framing, and what the hands are doing — with no clothing (the book outfit is added for you), and include the hero EXACTLY ONCE. It must be one scene, in one place, at one instant. Never a summary of the whole story, never two or three scenes combined, never a montage, collage, inset panels or vignettes. Choose the single image that would make a child want to open the book.\n- Vary the camera across the twelve pages. Begin every imagePrompt with exactly one of these framings: "Wide establishing shot", "Full-body shot", "Medium shot", or "Close-up". Across the twelve pages use "Wide establishing shot" at least three times, "Full-body shot" at least three times, and "Close-up" no more than twice. Choose the framing that the page's own moment calls for — a quiet bedtime page, a running page, and a group page must not be framed alike.\n- No page numbers inside text\n- No brand names\n- Do not mention copyrighted characters or logos\n- Language: ${bookLanguage === "en" ? "Write the ENTIRE story in English only." : HEBREW_LANGUAGE_RULE} Keep every field the illustrator reads always in English for image generation — imagePrompt, coverMoment, and the "outfit" and "hands" fields at both book and page level — ENTIRELY in English, including the names of animals and secondary characters. Never put a Hebrew word inside them. Refer to a secondary character by a plain English description ("the little fox", "her grandmother"), not by its Hebrew name: Hebrew letters inside an image instruction invite the illustrator to draw lettering, which is forbidden.`;
         }
 
         // ── OpenAI call (identical for both modes) — up to 2 retries if <12 pages ──
         // Suffix appended to every story prompt to reinforce 12-page requirement
         const pageSuffix = `\n\n⚠️ MANDATORY: The "pages" array in your JSON response MUST contain EXACTLY 12 objects — no more, no fewer. Count them before you respond.`;
+
+        // Dry run: write out the exact instruction the writer would receive and
+        // stop, before any paid call. Costs nothing.
+        //
+        // The point is that it is the LIVE string — the same variable that is
+        // about to be sent — not a reconstruction assembled for the report. A
+        // reconstruction can agree with the code on the day it is written and
+        // drift the week after, and then the owner has approved a prompt that
+        // nothing sends. Read-only and opt-in: it cannot change a book.
+        if (opts.dumpPromptsOnly) {
+          const out = path.join(__dirname, "tools", "debug",
+            `prompt-writer-${mode}-${new Date().toISOString().replace(/[:.]/g, "-")}.txt`);
+          fs.writeFileSync(out, storyPrompt + pageSuffix, "utf8");
+          console.log(`generate-full [${bookId}]: DRY RUN — writer prompt written to ${out} (${(storyPrompt + pageSuffix).length} chars). No model was called.`);
+          return;
+        }
 
         // When the model omits a title or subtitle these defaults are what the
         // customer reads on the cover, so in a Hebrew book they must be Hebrew.
@@ -2424,14 +2668,38 @@ async function runBookGeneration(bookId, opts = {}) {
 
         const parseStoryResponse = (raw) => {
           const data = safeJsonParse(raw, {});
+          const bookOutfit = sanitizeBrandTerms(String(data.outfit || "").trim());
           return {
             title:    sanitizeBrandTerms(data.title    || defaultTitle),
             subtitle: sanitizeBrandTerms(data.subtitle || defaultSubtitle),
+            // Owner ruling 2026-12-03: the outfit is stored in the book, not
+            // only inside each imagePrompt, so a single page regenerated weeks
+            // later dresses the hero in the same clothes as its neighbours.
+            outfit:      bookOutfit,
+            // The cover is one moment, not the whole story. Passed through the
+            // law 1.3 filter like any other image instruction.
+            coverMoment: sanitizeImagePrompt(String(data.coverMoment || "").trim(), "cover moment"),
             pages:    Array.isArray(data.pages)
-              ? data.pages.slice(0, 12).map((p, i) => ({
-                  text:        sanitizeBrandTerms(String(p.text        || "").trim()),
-                  imagePrompt: sanitizeImagePrompt(String(p.imagePrompt || "").trim(), `story page ${i}`)
-                }))
+              ? data.pages.slice(0, 12).map((p, i) => {
+                  // The outfit and the hands arrive as their own fields and are
+                  // spliced in here, so every illustration instruction carries
+                  // both whatever the model did with its prose. A page outfit is
+                  // the scene exception (pyjamas, a raincoat); empty means the
+                  // book outfit. An empty "hands" defaults to the required
+                  // phrase rather than leaving the hands unassigned.
+                  const pageOutfit = sanitizeBrandTerms(String(p.outfit || "").trim()) || bookOutfit;
+                  // Through the law 1.3 filter like any other image text: "chubby
+                  // hands" is a build description, and this field reaches the
+                  // illustrator verbatim.
+                  const hands      = sanitizeImagePrompt(String(p.hands || "").trim(), `story page ${i} hands`) || "empty and relaxed";
+                  const scene      = sanitizeImagePrompt(String(p.imagePrompt || "").trim(), `story page ${i}`);
+                  return {
+                    text:        sanitizeBrandTerms(String(p.text || "").trim()),
+                    imagePrompt: composeImagePrompt(scene, pageOutfit, hands),
+                    outfit:      pageOutfit,
+                    hands
+                  };
+                })
               : []
           };
         };
@@ -2450,6 +2718,28 @@ async function runBookGeneration(bookId, opts = {}) {
           return found;
         };
 
+        // The mirror image of the gate above, and just as blocking. Everything
+        // the illustrator reads is English — imagePrompt, outfit, hands,
+        // coverMoment — and Hebrew letters inside an image instruction invite
+        // the model to draw lettering, which is forbidden on every page.
+        // Measured 2026-12-03 on this book: asked for the outfit as its own
+        // field, the model wrote "סוודר צהוב חרדל" to match the story's
+        // language, and the composed instruction carried Hebrew onto all 12
+        // pages. The prompt now says English twice; this gate is what makes it
+        // true rather than requested.
+        const HEBREW_CHARS = /[\u0590-\u05FF]/;
+        const checkImageFieldsEnglish = (candidate) => {
+          const found = [];
+          if (HEBREW_CHARS.test(candidate.outfit || ""))      found.push(`outfit:"${candidate.outfit}"`);
+          if (HEBREW_CHARS.test(candidate.coverMoment || "")) found.push("coverMoment");
+          candidate.pages.forEach((p, i) => {
+            if (HEBREW_CHARS.test(p.imagePrompt || "")) found.push(`page${i}.imagePrompt`);
+            if (HEBREW_CHARS.test(p.outfit || ""))      found.push(`page${i}.outfit`);
+            if (HEBREW_CHARS.test(p.hands || ""))       found.push(`page${i}.hands`);
+          });
+          return found;
+        };
+
         try {
           let generatedBook = null;
           const MAX_STORY_ATTEMPTS = 3;
@@ -2459,23 +2749,31 @@ async function runBookGeneration(bookId, opts = {}) {
           let best = null, bestScore = Infinity;
           for (let attempt = 1; attempt <= MAX_STORY_ATTEMPTS; attempt++) {
             console.log(`generate-full [${bookId}]: STEP 2 attempt ${attempt}/${MAX_STORY_ATTEMPTS}`);
-            const completion = await openai.chat.completions.create({
-              model: "gpt-4o-mini",
-              response_format: { type: "json_object" },
-              messages: [{ role: "user", content: storyPrompt + pageSuffix }],
-              temperature: 0.8
-            });
+            setGenStage(bookId, "writing", attempt > 1 ? `attempt ${attempt}` : "");
+            const completion = await callWriter(WRITER_MODEL, storyPrompt + pageSuffix, `story a${attempt}`, bookId);
             const raw = completion.choices?.[0]?.message?.content || "{}";
             const candidate = parseStoryResponse(raw);
             const intrusions = checkStoryLanguage(candidate);
+            const hebrewInImages = checkImageFieldsEnglish(candidate);
+            // Law 3's own blocking verdict, folded into the SAME attempt budget
+            // that already existed. It is not a second loop: the writer is a
+            // reasoning model at 140-330s a call, so three law-3 retries on top
+            // of three language retries would be a sixteen-minute story step.
+            // Hebrew only — every checker in law3.js reads Hebrew.
+            const law3 = isHebrewBook && candidate.pages.length
+              ? measureLaw3(candidate, childName, childGender, childAge) : null;
+            const law3Fails = law3 ? law3.failures.length : 0;
 
-            const score = (12 - Math.min(candidate.pages.length, 12)) * 100 + intrusions.length;
+            const score = (12 - Math.min(candidate.pages.length, 12)) * 100 + intrusions.length + hebrewInImages.length + law3Fails;
             if (score < bestScore) { bestScore = score; best = candidate; }
 
-            if (candidate.pages.length === 12 && intrusions.length === 0) {
+            if (candidate.pages.length === 12 && intrusions.length === 0 && hebrewInImages.length === 0 && law3Fails === 0) {
               generatedBook = candidate;
-              console.log(`generate-full [${bookId}]: STEP 2 — got 12 pages, Hebrew clean, on attempt ${attempt}`);
+              console.log(`generate-full [${bookId}]: STEP 2 — got 12 pages, Hebrew clean, image fields English, law 3 clean, on attempt ${attempt}`);
               break;
+            }
+            if (law3Fails) {
+              console.warn(`generate-full [${bookId}]: ⚠️ STEP 2 attempt ${attempt} — GATE law 3: ${law3Fails} failure(s) — ${law3.failures.join("; ")}`);
             }
             if (candidate.pages.length !== 12) {
               console.warn(`generate-full [${bookId}]: ⚠️ STEP 2 attempt ${attempt} — got ${candidate.pages.length}/12 pages, retrying...`);
@@ -2483,12 +2781,98 @@ async function runBookGeneration(bookId, opts = {}) {
             if (intrusions.length) {
               console.warn(`generate-full [${bookId}]: ⚠️ STEP 2 attempt ${attempt} — GATE language: ${intrusions.length} Latin word(s) in Hebrew story — ${intrusions.join(", ")} — retrying...`);
             }
+            if (hebrewInImages.length) {
+              console.warn(`generate-full [${bookId}]: ⚠️ STEP 2 attempt ${attempt} — GATE image fields: Hebrew in ${hebrewInImages.length} English-only field(s) — ${hebrewInImages.join(", ")} — retrying...`);
+            }
           }
 
           if (!generatedBook) {
             generatedBook = best;
             const left = checkStoryLanguage(generatedBook);
-            console.error(`generate-full [${bookId}]: ❌ STEP 2 FINAL FAILURE after ${MAX_STORY_ATTEMPTS} attempts — shipping the best of the three: ${generatedBook.pages.length}/12 pages, ${left.length} Latin word(s)${left.length ? ` — ${left.join(", ")}` : ""}`);
+            const heb  = checkImageFieldsEnglish(generatedBook);
+            console.error(`generate-full [${bookId}]: ❌ STEP 2 FINAL FAILURE after ${MAX_STORY_ATTEMPTS} attempts — shipping the best of the three: ${generatedBook.pages.length}/12 pages, ${left.length} Latin word(s)${left.length ? ` — ${left.join(", ")}` : ""}, ${heb.length} Hebrew-in-image-field${heb.length ? ` — ${heb.join(", ")}` : ""}`);
+          }
+
+          // ── STEP 2b: editor pass, then the targeted replacement stage ──────
+          // Law 3 "האכיפה": a mandatory second reading as a children's-book
+          // copy editor, which fixes the prose without touching the plot. Then
+          // the narrow replacement stage, driven by what the checker actually
+          // found. Measured 2026-12-03 over three ages: the editor alone, given
+          // requirement 10 in full, removed ONE hard word per book (5→4, 4→3,
+          // 6→5) while changing 39-94 other words. An instruction without
+          // enforcement does not move. With the replacement stage the same two
+          // books went 4→0 and 1→0 in a single round.
+          //
+          // Hebrew only, by owner ruling: law 3 is ASKED FOR in every language
+          // (it is in the prompt above) but every checker in law3.js reads
+          // Hebrew, so an English book would get the replacement stage fed by a
+          // checker that cannot see its words. Silently running it would be
+          // worse than not running it.
+          if (isHebrewBook && generatedBook.pages.length) {
+            setGenStage(bookId, "editing");
+            try {
+              const preEdit = generatedBook;
+              const edited = await callWriterJson(
+                EDITOR_MODEL,
+                buildEditorPrompt({ story: generatedBook, childName, childAge, childGender, bookLanguage }),
+                "editor", bookId);
+              if (Array.isArray(edited.pages) && edited.pages.length === generatedBook.pages.length) {
+                generatedBook = mergeEditedText(generatedBook, edited);
+                const d = diffWords(preEdit, generatedBook, childAge);
+                console.log(`generate-full [${bookId}]: STEP 2b editor — ${d.removed.length} word(s) gone, ${d.added.length} new; hard words ${d.hardBefore.length} → ${d.hardAfter.length}`);
+              } else {
+                console.warn(`generate-full [${bookId}]: ⚠️ STEP 2b editor returned ${edited?.pages?.length ?? 0} pages, expected ${generatedBook.pages.length} — keeping the unedited story`);
+              }
+
+              // Up to 2 rounds, and SKIPPED ENTIRELY when there is nothing to
+              // fix — owner ruling 2026-12-03, for the time it saves. "Nothing
+              // to fix" means no hard word AND no ambiguous word AND no
+              // suspected sound word: skipping on hard-words-alone would leave
+              // requirement 13 with no enforcement at all, since a sound word
+              // never counts as hard.
+              for (let round = 1; round <= 2; round++) {
+                const al = measureAgeLanguage(generatedBook.pages, childAge);
+                const sounds = findSoundWords(generatedBook.pages, childName);
+                const nothingToFix = !al.hard.length
+                  && !(round === 1 && (al.hardAmbiguous.length || sounds.length));
+                if (nothingToFix) {
+                  if (round === 1) console.log(`generate-full [${bookId}]: STEP 2b replacement stage skipped — nothing to fix (0 hard, 0 ambiguous, 0 sound)`);
+                  break;
+                }
+                const asked = [...al.hard, ...al.hardAmbiguous, ...sounds].map(h => `p${h.i}:${h.w}`);
+                console.log(`generate-full [${bookId}]: STEP 2b replacement round ${round} — ${al.hard.length} hard, ${al.hardAmbiguous.length} ambiguous, ${sounds.length} sound — ${asked.join(", ")}`);
+                setGenStage(bookId, "editing", `round ${round}`);
+                const before = generatedBook;
+                const fixed = await callWriterJson(
+                  EDITOR_MODEL,
+                  buildFixWordsPrompt({ story: generatedBook, hard: al.hard, ambiguous: al.hardAmbiguous, sounds, childAge, bookLanguage }),
+                  `fix${round}`, bookId);
+                if (!Array.isArray(fixed.pages) || fixed.pages.length !== generatedBook.pages.length) {
+                  console.warn(`generate-full [${bookId}]: ⚠️ STEP 2b replacement round ${round} returned ${fixed?.pages?.length ?? 0} pages — round discarded`);
+                  break;
+                }
+                generatedBook = mergeEditedText(generatedBook, fixed);
+                const d = diffWords(before, generatedBook, childAge);
+                const after = measureAgeLanguage(generatedBook.pages, childAge);
+                console.log(`generate-full [${bookId}]: STEP 2b replacement round ${round} done — gone: ${d.removed.join(", ") || "—"} | new: ${d.added.join(", ") || "—"} | hard left ${after.hard.length}`);
+                if (after.hard.length) {
+                  // By name, per the owner ruling — a surviving word is never
+                  // reported as a count.
+                  console.warn(`generate-full [${bookId}]: ⚠️ STEP 2b hard words SURVIVED round ${round}: ${after.hard.map(h => `page ${h.i} "${h.w}" (${h.level})`).join(" | ")}`);
+                }
+              }
+
+              const finalLaw3 = measureLaw3(generatedBook, childName, childGender, childAge);
+              console.log(`generate-full [${bookId}]: GATE law 3 after editing — ${finalLaw3.blocking ? "PASS" : "FAIL"}${finalLaw3.blocking ? "" : ` — ${finalLaw3.failures.join("; ")}`}`);
+              console.log(formatMeasurement(finalLaw3, `book ${bookId}`));
+            } catch (editErr) {
+              // The story already exists and is already good enough to ship.
+              // Losing the polish is a quality regression; losing the book is a
+              // failed order. So this catch keeps the unedited story.
+              console.error(`generate-full [${bookId}]: ⚠️ STEP 2b editing FAILED — ${editErr.message} — shipping the unedited story`);
+            }
+          } else if (!isHebrewBook) {
+            console.warn(`generate-full [${bookId}]: STEP 2b skipped — language=${bookLanguage}. Law 3 was asked for in the prompt but NOT measured: law3.js reads Hebrew only. See LIFEBOOK_SPEC.md §1ב.`);
           }
 
           await updateBookField(bookId, { generatedBook });
@@ -2518,6 +2902,7 @@ async function runBookGeneration(bookId, opts = {}) {
       // ── STEP 3+4a: Cover + first 2 page images IN PARALLEL ──────────────────
       // Running them together cuts the wait from ~2min to ~60s
       console.log(`generate-full [${bookId}]: STEP 2 done — story written ${elapsed()}, starting cover + priority images in parallel`);
+      setGenStage(bookId, "illustrating");
 
       const bookBeforeImgs = await getBook(bookId);
       const pages          = bookBeforeImgs.generatedBook?.pages || [];
@@ -2555,6 +2940,37 @@ async function runBookGeneration(bookId, opts = {}) {
         "אח":  "ach",  "אחות": "achot",
       };
 
+      // Whole-word matching for the roles above — owner-approved fix 2026-12-06.
+      //
+      // The old test was `pageText.includes(hebrewRole)`, a substring match, and
+      // the two-letter role "אח" (brother) is a substring of ordinary Hebrew:
+      // אחרי, אחת, אחד, לאחר, אחורה, אחראי, אחרון, אחיזה, אחר כך. A page whose
+      // text merely said "אחרי" was handed `אח: young toddler boy, ...` and the
+      // illustrator was asked for a baby brother who is not in the scene — which
+      // is exactly what the closed-scene rule forbids (LIFEBOOK_SPEC.md §1א).
+      // It did a second kind of damage too: a spurious hint SUPPRESSES the photo
+      // pointer, because the page prompt reads `bibleHint || skinToneHint` and
+      // `hasFamilyMember` is gated on `!bibleHint`.
+      //
+      // JS `\b` cannot express this: it is defined over [A-Za-z0-9_], so
+      // /\bאח\b/ matches happily inside "אחרי". The boundary is therefore built
+      // by hand — no Hebrew letter immediately before (apart from the stacked
+      // one-letter prefixes ו ה ל מ כ ב ש, so "האח" and "ולסבתא" still count)
+      // and no Hebrew letter immediately after.
+      const HEB_LETTER = "\u05D0-\u05EA";
+      const roleMatchers = Object.entries(HEBREW_ROLE_MAP)
+        // Longest role first. With the boundary in place this no longer changes
+        // WHICH roles fire — "אח" can no longer match inside "אחות", because the
+        // ו that follows is a Hebrew letter — so it is here for a smaller reason:
+        // the hints come out in a stable long-to-short order instead of depending
+        // on object key order.
+        .sort((a, b) => b[0].length - a[0].length)
+        .map(([hebrewRole, bibleKey]) => [
+          hebrewRole,
+          bibleKey,
+          new RegExp(`(?<![${HEB_LETTER}])[והלמכבש]{0,3}${hebrewRole}(?![${HEB_LETTER}])`),
+        ]);
+
       // Names that must not appear in imagePrompts (cause GPT-image to try rendering/distorting them)
       // Built from inputs: childName + any template input fields that look like names
       const bannedNamesInPrompt = [
@@ -2580,21 +2996,37 @@ async function runBookGeneration(bookId, opts = {}) {
       function buildBibleHint(pageText) {
         if (!templateCharacterBible || !pageText) return "";
         const hints = [];
-        for (const [hebrewRole, bibleKey] of Object.entries(HEBREW_ROLE_MAP)) {
-          if (!pageText.includes(hebrewRole)) continue;
+        for (const [hebrewRole, bibleKey, roleRe] of roleMatchers) {
+          if (!roleRe.test(pageText)) continue;
           const entry = templateCharacterBible[bibleKey];
           if (!entry || entry._rule) continue; // skip meta-fields
           const appearance = (typeof entry === "string") ? entry : entry.appearance;
           if (!appearance) continue;
-          if (appearance === "derived from child photo") {
-            // Law 1.3: the bible says this relative's looks come from the child, so
-            // point at the photo. Until 2026-12-02 this substituted
-            // skinToneDescription — the child's skin and hair spelled out in words,
-            // i.e. exactly the competing description the law forbids.
-            hints.push(`${hebrewRole}: matching the skin tone and hair colouring of the child in the reference photo.`);
-          } else {
-            hints.push(`${hebrewRole}: ${appearance}.`);
-          }
+          // Law 1.3: "derived from child photo" is a configuration note, not a
+          // description of a person, so it becomes a pointer at the photograph
+          // WHEREVER it appears — not only when it is the entire value.
+          //
+          // It used to be `appearance === "derived from child photo"`, an exact
+          // equality. Measured 2026-12-06: all four dad-hero entries read
+          // "man ~40, skin tone derived from child photo, short brown hair, ..."
+          // with the phrase embedded, so that branch never once fired in this
+          // template's life and the words "skin tone derived from child photo"
+          // went to the image model as though they described someone's face.
+          // The old branch is deleted rather than kept beside this one: after the
+          // substitution it has nothing left to do, and no template stores the
+          // bare form.
+          //
+          // Everything else in the entry is left alone, including the parents'
+          // fixed hair colours in dad-hero (owner ruling 2026-12-06): a stated
+          // hair colour is what keeps a secondary character the same person from
+          // page to page, and law 1.3 governs the CHILD's appearance, not an
+          // adult's. That is also why the bible is deliberately NOT passed
+          // through stripAppearanceWords — see the note at generateAnyPage.
+          const resolved = appearance.replace(
+            /(?:skin tone\s+)?derived from child photo/gi,
+            "skin tone matching the child in the reference photo",
+          );
+          hints.push(`${hebrewRole}: ${resolved}.`);
         }
         return hints.length ? ` Character appearances: ${hints.join(" ")}` : "";
       }
@@ -2606,6 +3038,20 @@ async function runBookGeneration(bookId, opts = {}) {
         console.log(`generate-full [${bookId}]: page-${pageIndex} scene: ${scene}`);
 
         // character_bible hint (from template) takes priority over the generic one.
+        //
+        // The bible is appended AFTER sanitizeImagePrompt has run on `scene`, so
+        // it never passes through the law 1.3 appearance filter. Audited
+        // 2026-12-06 and that is correct, not an oversight:
+        //  1. The filter is blunt by design and cannot tell the child from an
+        //     adult. Run over the dad-hero bible it deletes "short brown hair" —
+        //     the very detail that keeps a secondary character recognisable, and
+        //     which the owner ruled on 2026-12-06 must stay — and it also breaks
+        //     the photo pointer itself, stripping "skin tone" out of
+        //     "skin tone derived from child photo" and leaving a dangling verb.
+        //  2. The bible structurally cannot describe the CHILD: every hint is
+        //     looked up through HEBREW_ROLE_MAP, which holds six adult/sibling
+        //     roles and no key for the hero. Law 1.3 is about the child's
+        //     appearance, and this path has no route to it.
         const bibleHint = buildBibleHint(pageText);
         const hasFamilyMember = !bibleHint && /\b(father|mother|dad|mom|grandfather|grandmother|grandpa|grandma|brother|sister|parent|family|siblings?)\b/i.test(scene);
         // Law 1.3: point at the photo, never describe. The old wording spelled the
@@ -2672,8 +3118,23 @@ async function runBookGeneration(bookId, opts = {}) {
       // promptCore words) is deleted: it was the one route in the live pipeline
       // that could still ship a cover showing a child nobody recognises, and it
       // broke law 1.3 as well by describing the appearance in words.
-      const coverScene = `The child stands as the hero on the cover of a children's storybook. Magical scene inspired by: ${sanitizeBrandTerms(storyIdea)}. Beautiful cover composition, full portrait, warm magical atmosphere. No character sheet, no multiple poses.`;
-      const coverScenePrompt = `${styleLock} ${coverScene} Portrait orientation. Compose the frame freely — the scene may use the full height of the portrait. The child's full head, hair, and shoulders visible with clear space above; never cropped at the top. No English text or signs; any visible signage should be blank or in Hebrew. NO text, letters, words, numbers, captions, titles, watermarks, logos, or speech bubbles inside the image.`;
+      // Owner ruling 2026-12-03: the cover is ONE moment from the story, and the
+      // hero appears on it exactly once. The previous version interpolated the
+      // WHOLE storyIdea into a single cover prompt — and since a story idea
+      // routinely describes several scenes (a kite by day, stars at night, a
+      // kitchen), the model obligingly drew all of them: the 2026-12-03 test
+      // cover carried a large portrait plus three inset vignettes, four
+      // instances of the same child. The old tail said "No character sheet, no
+      // multiple poses", which forbids a pose grid but says nothing about a
+      // montage, so it was satisfied and silent. Both halves are fixed here —
+      // the scene now comes from the writer's single chosen coverMoment, and the
+      // ban below names montage, collage, vignettes and repeated figures.
+      const coverMoment = bookBeforeImgs.generatedBook?.coverMoment || "";
+      const coverOutfit = bookBeforeImgs.generatedBook?.outfit || "";
+      const coverScene = coverMoment
+        ? `${coverMoment}${coverOutfit && !coverMoment.includes(coverOutfit) ? ` The hero is wearing ${coverOutfit}.` : ""} This is the cover illustration of a children's storybook: one single scene, warm and inviting.`
+        : `The child is the hero of a children's storybook cover, shown in ONE single scene from the story${coverOutfit ? `, wearing ${coverOutfit}` : ""}. Beautiful cover composition, warm magical atmosphere.`;
+      const coverScenePrompt = `${styleLock} ${coverScene} ONE scene only: the hero appears EXACTLY ONCE in the image. NO montage, NO collage, NO inset panels, NO vignettes, NO split panels, NO repeated figures, no character sheet, no multiple poses. Portrait orientation. Compose the frame freely — the scene may use the full height of the portrait. The child's full head, hair, and shoulders visible with clear space above; never cropped at the top. No English text or signs; any visible signage should be blank or in Hebrew. NO text, letters, words, numbers, captions, titles, watermarks, logos, or speech bubbles inside the image.`;
 
       let haveCover = !!bookBeforeImgs.coverImage;
 
@@ -2809,6 +3270,7 @@ async function runBookGeneration(bookId, opts = {}) {
         generationFailedAt: null,
       });
       console.log(`generate-full [${bookId}]: STEP 5 — complete ${elapsed()} (${fullImages.filter(Boolean).length}/${pages.length} pages + cover), checking purchaseUnlocked`);
+      setGenStage(bookId, "done");
       try {
         // getBookLight sufficient — only need purchaseUnlocked + customerEmail for the email decision
         const completedBook = await getBookLight(bookId);
@@ -2831,6 +3293,7 @@ async function runBookGeneration(bookId, opts = {}) {
       // is also a failed book, and must be as loud as a missing illustration.
       // Otherwise the only trace is one line in a log nobody is watching.
       console.error(`generate-full [${bookId}]: FATAL ERROR — ${err.message}`, err.stack?.split('\n')[1] || '');
+      setGenStage(bookId, "failed", err.message);
       try {
         const sofar = await getBookLight(bookId);
         await setGenerationStatus(bookId, sofar?.generatedBook, {
@@ -2856,6 +3319,33 @@ app.post("/api/books/:bookId/generate-full", async (req, res) => {
     mode:           req.body?.mode,
     templateSlug:   req.body?.templateSlug,
     templateInputs: req.body?.templateInputs,
+    // Behind a default-off env var, not reachable from a customer page. The
+    // flag itself only writes a file and stops, so it cannot cost money or
+    // corrupt a book — but it CAN silently refuse to generate one, and a
+    // request that quietly produces no book is exactly the kind of failure
+    // this codebase is supposed to make loud. So it stays off unless a local
+    // run deliberately turns it on.
+    dumpPromptsOnly: process.env.ALLOW_PROMPT_DUMP === "true" && req.body?.dumpPromptsOnly === true,
+  });
+});
+
+// ─── What stage is this book at, right now ───────────────────────────────────
+// Read-only, and deliberately tiny: the waiting screen polls it every few
+// seconds, and it must never carry a base64 image or touch the database.
+//
+// `stage: null` is a normal answer, not an error — it means this process holds
+// no record (the server restarted, or the book finished long ago), and the
+// client then falls back to inferring the stage from the book itself, exactly
+// as it did before this endpoint existed. The waiting screen must keep working
+// without it.
+app.get("/api/books/:bookId/stage", (req, res) => {
+  const s = genStage.get(req.params.bookId) || null;
+  res.json({
+    stage:  s?.stage  || null,
+    detail: s?.detail || "",
+    // How long this stage has been running. The screen uses it to say
+    // "still working" honestly instead of implying progress it cannot see.
+    seconds: s ? Math.round((Date.now() - s.at) / 1000) : 0,
   });
 });
 

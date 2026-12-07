@@ -153,23 +153,43 @@
           <div class="lb-step-label" data-i18n="previewStep2">Writing the story</div>
           <div class="lb-step-desc" data-i18n="stepStory">Creating a personalized adventure</div>
         </div>
-        <div class="lb-step-time" id="lbTime2">~45s</div>
+        <!-- No "~45s" here any more. That estimate was written for
+             gpt-4o-mini; the writer is now a reasoning model that takes
+             140-330s per call, so the old figure was off by a factor of five
+             and the customer watched it expire. Blank until the new models
+             have been timed over enough books to quote honestly — the live
+             counter above already shows real elapsed time. -->
+        <div class="lb-step-time" id="lbTime2"></div>
       </div>
+      <!-- Editing is its own step because it is its own wait. Added 2026-12-03
+           with law 3 (LIFEBOOK_SPEC.md §1ב): after the writer come a copy-edit
+           pass and up to two targeted replacement rounds — separate model
+           calls, minutes of real time. Folding them into "writing the story"
+           is what made the tracker look stuck: the stage with the longest wait
+           was the one stage the screen never named. -->
       <div class="lb-step" id="lstep3">
-        <div class="lb-icon" id="lbIcon3">🎨</div>
+        <div class="lb-icon" id="lbIcon3">📝</div>
         <div class="lb-step-text">
-          <div class="lb-step-label" id="lbLabel3" data-i18n="stepIllustrate">Illustrating first pages</div>
-          <div class="lb-step-desc" data-i18n="stepCoverPages">Cover + 2 preview illustrations</div>
+          <div class="lb-step-label" id="lbLabel3" data-i18n="stepEdit">Editing the language</div>
+          <div class="lb-step-desc" data-i18n="stepEditDesc">Checking every word fits your child's age</div>
         </div>
-        <div class="lb-step-time" id="lbTime3">~60s</div>
+        <div class="lb-step-time" id="lbTime3"></div>
       </div>
       <div class="lb-step" id="lstep4">
-        <div class="lb-icon" id="lbIcon4">📖</div>
+        <div class="lb-icon" id="lbIcon4">🎨</div>
+        <div class="lb-step-text">
+          <div class="lb-step-label" id="lbLabel4" data-i18n="stepIllustrate">Illustrating first pages</div>
+          <div class="lb-step-desc" data-i18n="stepCoverPages">Cover + 2 preview illustrations</div>
+        </div>
+        <div class="lb-step-time" id="lbTime4">~60s</div>
+      </div>
+      <div class="lb-step" id="lstep5">
+        <div class="lb-icon" id="lbIcon5">📖</div>
         <div class="lb-step-text">
           <div class="lb-step-label" data-i18n="previewReadyLabel">Preview ready!</div>
           <div class="lb-step-desc" data-i18n="readyToView">Ready to view and unlock</div>
         </div>
-        <div class="lb-step-time" id="lbTime4"></div>
+        <div class="lb-step-time" id="lbTime5"></div>
       </div>
     </div>
 
@@ -275,7 +295,8 @@ var steps = [
   document.getElementById("lstep1"),
   document.getElementById("lstep2"),
   document.getElementById("lstep3"),
-  document.getElementById("lstep4")
+  document.getElementById("lstep4"),
+  document.getElementById("lstep5")
 ];
 
 // Live timer
@@ -289,10 +310,15 @@ var lbTimerInterval = setInterval(function() {
   if (lbTimerEl) lbTimerEl.textContent = m + ':' + (s < 10 ? '0' : '') + s;
 }, 1000);
 
-var stepIcons  = ['📷','✍️','🎨','📖'];
-var doneIcons  = ['✅','✅','✅','🎉'];
-var stepTimes  = ['28s','44s','58s',''];
-var barPcts    = [15, 40, 75, 100];
+var stepIcons  = ['📷','✍️','📝','🎨','📖'];
+var doneIcons  = ['✅','✅','✅','✅','🎉'];
+// These are shown on a step AFTER it finishes, so they must be real measured
+// durations, not aspirations. Writing and editing are blank until the new
+// models have been timed over enough books to quote an honest number — a made
+// up "44s" next to a stage that took three minutes is the same lie as a frozen
+// bar, only smaller.
+var stepTimes  = ['28s','','','',''];
+var barPcts    = [12, 32, 52, 78, 100];
 
 function setStep(n, text, pct) {
   steps.forEach(function(s, i) {
@@ -378,11 +404,30 @@ async function pollBook() {
       var hasCover  = !!b.coverImage;
       var has2Imgs  = !!(b.fullImages && b.fullImages.filter(Boolean).length >= 2);
 
-      if      (!hasChar)  setStep(1, "Analyzing photo...", 15);
-      else if (!hasStory) setStep(2, "Writing " + (b.childName||"your child") + "'s story...", 35);
-      else if (!hasImgs)  setStep(3, "Illustrating the first pages...", 55);
+      // The server SAYS which stage it is in; the DB can only be asked what has
+      // already landed in it, and between the writer and the editor nothing
+      // lands for minutes. So ask the server first and fall back to the old
+      // inference when it has nothing to say (restart, or a finished book) —
+      // the screen has to keep working without the endpoint.
+      var stage = null;
+      try {
+        var sres = await fetch(API_BASE + "/api/books/" + bookId + "/stage");
+        if (sres.ok) stage = (await sres.json()).stage;
+      } catch (e) { /* fall through to inference below */ }
+
+      if (stage === "analyzing")         setStep(1, "Analyzing photo...", 12);
+      else if (stage === "writing")      setStep(2, "Writing " + (b.childName||"your child") + "'s story...", 32);
+      else if (stage === "editing")      setStep(3, t('stepEdit', 'עורכים את הלשון...'), 52);
+      else if (stage === "illustrating") setStep(4, t('stepIllustrate', 'מאיירים...'), 78);
+      else if (stage === "done")         setStep(5, "Almost ready...", 100);
+      // Inference fallback. Note it cannot distinguish writing from editing —
+      // that is precisely the blind spot the endpoint above exists to fix — so
+      // it reports the pair as step 2 rather than guessing between them.
+      else if (!hasChar)  setStep(1, "Analyzing photo...", 12);
+      else if (!hasStory) setStep(2, "Writing " + (b.childName||"your child") + "'s story...", 32);
+      else if (!hasImgs)  setStep(4, "Illustrating the first pages...", 60);
       else if (!hasCover) setStep(4, (typeof i18nT === "function" ? i18nT("stepCover") : "יוצרים את הכריכה..."), 78);
-      else                setStep(4, "Almost ready...", 92);
+      else                setStep(5, "Almost ready...", 92);
 
       // Show preview AS SOON AS story is ready — no need to wait for images
       if (!previewShown && hasStory) {

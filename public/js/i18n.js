@@ -26,8 +26,9 @@ const I18N = {
     previewTitle: 'הספר שלכם נוצר...',
     previewStep1: 'מנתחים את התמונה',
     previewStep2: 'כותבים את הסיפור',
-    previewStep3: 'מאיירים את הדפים',
-    previewStep4: 'מכינים את הספר',
+    previewStep3: 'עורכים את הלשון',
+    previewStep4: 'מאיירים את הדפים',
+    previewStep5: 'מכינים את הספר',
     previewReady: 'הספר מוכן!',
     previewCta: 'לתשלום ולהורדה — 89 ₪',
     // Checkout
@@ -134,6 +135,10 @@ const I18N = {
     timeElapsed: 'זמן שעבר',
     stepAnalyze: 'מזהים את המאפיינים הייחודיים של הילד/ה',
     stepStory: 'יוצרים הרפתקה בהתאמה אישית',
+    // שלב העריכה — חוק 3 (LIFEBOOK_SPEC.md §1ב). שלב אמיתי בפני עצמו, עם
+    // המתנה אמיתית, ולכן נאמר ללקוחה במקום להיבלע בתוך "כותבים את הסיפור".
+    stepEdit: 'עורכים את הלשון',
+    stepEditDesc: 'בודקים שכל מילה מתאימה לגיל של הילד/ה',
     stepIllustrate: 'מאיירים את העמודים הראשונים',
     stepCoverPages: 'כריכה + 2 איורי תצוגה מקדימה',
     previewReadyLabel: 'תצוגה מקדימה מוכנה!',
@@ -299,8 +304,9 @@ const I18N = {
     previewTitle: 'Creating your book...',
     previewStep1: 'Analyzing the photo',
     previewStep2: 'Writing the story',
-    previewStep3: 'Illustrating the pages',
-    previewStep4: 'Preparing your book',
+    previewStep3: 'Editing the language',
+    previewStep4: 'Illustrating the pages',
+    previewStep5: 'Preparing your book',
     previewReady: 'Book ready!',
     previewCta: 'Checkout — ₪89',
     checkoutTitle: 'Order Summary',
@@ -400,6 +406,8 @@ const I18N = {
     timeElapsed: 'Time elapsed',
     stepAnalyze: "Identifying your child's unique features",
     stepStory: 'Creating a personalized adventure',
+    stepEdit: 'Editing the language',
+    stepEditDesc: "Checking every word fits your child's age",
     stepIllustrate: 'Illustrating first pages',
     stepCoverPages: 'Cover + 2 preview illustrations',
     previewReadyLabel: 'Preview ready!',
@@ -546,7 +554,18 @@ const I18N = {
 };
 
 function i18nGetLang() {
-  return localStorage.getItem('lifebook_lang') || 'he';
+  // Hebrew, whatever is stored — owner ruling 2026-12-03, for as long as the
+  // language toggle is hidden (see i18nApply).
+  //
+  // Reading the stored value here would leave anyone who had already switched to
+  // English stranded: an English site with the button that switches back now
+  // hidden, and a Hebrew book at the end of it. Hiding the button without this
+  // line would have made that worse than leaving the button alone.
+  //
+  // To restore: return localStorage.getItem('lifebook_lang') || 'he' here, and
+  // drop the two hiding lines in i18nApply — once English books have their own
+  // law-3 checkers.
+  return 'he';
 }
 
 function i18nSetLang(lang) {
@@ -571,9 +590,33 @@ function i18nApply() {
     const key = el.getAttribute('data-i18n-placeholder');
     if (dict[key] !== undefined) el.placeholder = dict[key];
   });
-  // Update lang toggle button
+  // The site-language toggle is HIDDEN — owner ruling 2026-12-03, until books
+  // in English have been tested.
+  //
+  // It is hidden here rather than in each page because eight pages carry the
+  // button (index, crop, checkout, preview, delivery, success, terms, setup) and
+  // all eight load this file. Hiding it on the home page alone would only move
+  // the problem: a customer who reached crop.html could still switch, and the
+  // flow has no way back to a language it cannot deliver.
+  //
+  // What it was promising that we cannot keep: this button changes the SITE
+  // language only. The book's language is forced to Hebrew server-side (see
+  // /api/books/create — law 3 is requested in every language but every checker
+  // in law3.js reads Hebrew, so an English book would get the rules asked for
+  // and nothing enforced). So a customer browsing in English would have paid
+  // for, and received, a Hebrew book. An English interface over a Hebrew-only
+  // product is a promise the product does not keep.
+  //
+  // Deliberately NOT deleted: the English dictionary above stays complete and
+  // i18nToggle still works, so turning this back on is one line once the English
+  // checkers exist and have been proved on real English text. Removing the
+  // translations would make that a rewrite instead.
   const toggleBtn = document.getElementById('langToggleBtn');
-  if (toggleBtn) toggleBtn.textContent = dict.langToggle || (lang === 'he' ? 'English' : 'עברית');
+  if (toggleBtn) {
+    toggleBtn.textContent = dict.langToggle || (lang === 'he' ? 'English' : 'עברית');
+    toggleBtn.hidden = true;
+    toggleBtn.style.display = 'none';
+  }
   // RTL: apply to content elements only, never html/body/header
   const rtlTargets = document.querySelectorAll('main, section, .card, .page-content, .wizard-content, .checkout-content, .preview-content, .delivery-content');
   rtlTargets.forEach(el => {

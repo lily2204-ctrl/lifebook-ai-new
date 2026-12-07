@@ -111,7 +111,14 @@ continueBtn.addEventListener("click", async function() {
         croppedPhoto:       croppedPhoto,
         originalPhoto:      data.originalPhoto      || "",
         customerEmail:      data.customerEmail      || "",
-        language:           (typeof i18nGetLang === "function" ? i18nGetLang() : "he")
+        // ENGLISH IS OFF — owner ruling 2026-12-03. Hardcoded "he" rather than
+        // i18nGetLang(), which used to let the site-wide UI toggle decide the
+        // BOOK's language. The server pins this to "he" regardless (see the
+        // comment on `language` in /api/books/create), and a client that keeps
+        // sending "en" while the server stores "he" is a disagreement that
+        // would eventually be read as a bug. Reason for the ruling: law 3 is
+        // asked for in every language but measured only in Hebrew.
+        language:           "he"
       })
     });
 

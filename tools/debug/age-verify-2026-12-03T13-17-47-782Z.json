@@ -1,0 +1,473 @@
+[
+  {
+    "age": "2",
+    "written": {
+      "title": "איתן וזהבי",
+      "subtitle": "רוח בשדה",
+      "outfit": "A sky-blue long-sleeved shirt, moss-green overalls, and brown sneakers",
+      "coverMoment": "In an open field beneath a broad blue sky, the young storybook hero runs with a kite string in hand while a little golden fox cub bounds alongside and a red kite lifts just above the grass.",
+      "pages": [
+        {
+          "text": "מאחורי אבן קטנה זז זנב. איתן התכופף. גור שועלים הציץ אליו.\n\"אני זהבי.\"\nאיתן טפח על האדמה לידו. זהבי התיישב שם.",
+          "imagePrompt": "Medium shot at the edge of a field, with the young storybook hero crouching and patting a bare patch of ground. A little golden fox cub sits beside the patch, with a small stone behind him. A red kite and a wooden spool rest nearby.",
+          "outfit": "",
+          "hands": "patting the ground with one hand and resting the other on a knee"
+        },
+        {
+          "text": "בשדה הרחב היו רק שניהם. מעליהם נמתחו שמיים כחולים. איתן הצביע למעלה.\n\"אני רוצה שהעפיפון יגיע עד לשם.\"\nזהבי הרים את הראש.",
+          "imagePrompt": "Wide establishing shot of an open field beneath an expanse of blue sky. The young storybook hero points upward beside a red kite laid flat on the grass. A little golden fox cub looks up in the same direction.",
+          "outfit": "",
+          "hands": "pointing skyward with one hand and holding a wooden spool in the other"
+        },
+        {
+          "text": "הוא רץ עם החוט ביד. העפיפון נשאר על האדמה. זהבי רץ לידו. פתאום החוט נמתח. איתן עצר והסתכל אחורה.",
+          "imagePrompt": "Full-body shot from the side as the young storybook hero stops and looks back at a red kite lying in the grass. The string pulls tight toward a tall clump of grass, and a little golden fox cub is still mid-stride alongside.",
+          "outfit": "",
+          "hands": "gripping the wooden spool with both hands"
+        },
+        {
+          "text": "זנב העפיפון נתפס בעשב. זהבי דחף את העשב באף. איתן משך בזנב. הסרט האדום יצא. הוא כבר לא היה תקוע.",
+          "imagePrompt": "Medium shot at grass level as the young storybook hero kneels beside the red kite and pulls its ribbon tail free. A little golden fox cub presses the tall grass aside with his nose.",
+          "outfit": "",
+          "hands": "pulling the red ribbon free with one hand and bracing against the ground with the other"
+        },
+        {
+          "text": "רוח באה. זהבי רץ ראשון. איתן רץ אחריו עם החוט. העפיפון עלה מעל שניהם.\n\"תראה, זהבי! הוא כבר בשמיים!\"",
+          "imagePrompt": "Wide establishing shot across the field as the young storybook hero runs behind a little golden fox cub. The grass bends in the wind, and the kite string stretches diagonally to a red kite high against the blue sky.",
+          "outfit": "",
+          "hands": "holding the wooden spool in one hand and guiding the kite string with the other"
+        },
+        {
+          "text": "השמש ירדה מאחורי הגבעה. איתן גלגל את החוט. העפיפון ירד אל הדשא. זהבי חיכה לידו.\n\"בוא נעלה לראות כוכבים.\"",
+          "imagePrompt": "Full-body shot from the foot of a hill at sunset. The young storybook hero winds the string onto a wooden spool as the red kite settles on the grass next to a waiting little golden fox cub.",
+          "outfit": "",
+          "hands": "holding the spool in one hand and winding the string with the other"
+        },
+        {
+          "text": "על הגבעה כבר היה חושך. שניהם שכבו על הדשא. העפיפון נח לידם.\n\"אחד, שניים. רגע, שם יש עוד אחד.\"\nזהבי הזיז אוזן.",
+          "imagePrompt": "Wide establishing shot of a grassy hilltop under a clear night sky. The young storybook hero lies on his back beside a little golden fox cub and points at a star. The red kite rests on the grass beside them.",
+          "outfit": "",
+          "hands": "pointing at a star with one hand and resting the other on the grass"
+        },
+        {
+          "text": "איתן החזיק את זהבי צמוד ללחי. האוזן של זהבי דגדגה אותו. הוא לא זז.\n\"תודה, זהבי,\" לחש.",
+          "imagePrompt": "Close-up at grass level on the hilltop at night. The young storybook hero holds a little golden fox cub close while one fox ear brushes his cheek. A few stars show above them.",
+          "outfit": "",
+          "hands": "gently supporting the fox cub against his cheek"
+        },
+        {
+          "text": "בבית חיכה להם מטבח חם. איתן הניח את העפיפון ליד הדלת.\n\"נאפה עוגיות?\"\nזהבי דחף אליו קערה באף.",
+          "imagePrompt": "Full-body shot from inside a warmly lit kitchen. The young storybook hero sets the red kite beside the door. A little golden fox cub nudges a mixing bowl across a low wooden bench toward him.",
+          "outfit": "",
+          "hands": "setting the red kite down beside the door"
+        },
+        {
+          "text": "הבצק נדבק לאצבעות. איתן ניסה לנער אותו. זהבי דחף אליו כף עץ. איתן הוריד את הבצק מהאצבעות עם הכף.",
+          "imagePrompt": "Close-up of a kitchen work surface. The young storybook hero scrapes sticky dough from his fingers over a mixing bowl with a wooden spoon. A little golden fox cub watches with his chin just above the edge of the bench.",
+          "outfit": "",
+          "hands": "holding one hand over the bowl and scraping dough from its fingers with a wooden spoon"
+        },
+        {
+          "text": "מהבצק יצאו עיגולים קטנים. זהבי דחף את המגש על השולחן. אבא לקח אותו והכניס לתנור. איתן התיישב ליד זהבי.",
+          "imagePrompt": "Medium shot across the kitchen. Dad slides a baking tray of small dough rounds into the oven. At the kitchen table, the young storybook hero settles onto a bench next to a little golden fox cub.",
+          "outfit": "",
+          "hands": "resting on the bench for balance"
+        },
+        {
+          "text": "ריח עוגיות מילא את המטבח. אבא הביא צלחת לשולחן. איתן זז קצת על הספסל.\n\"יש פה מקום גם בשבילך.\"\nזהבי התקרב עד שנגע בו.",
+          "imagePrompt": "Medium shot from the end of the kitchen table as Dad sets down a plate of round cookies. The young storybook hero shifts along the wooden bench, and a little golden fox cub nestles against his side.",
+          "outfit": "",
+          "hands": "braced on the bench as he shifts sideways"
+        }
+      ]
+    },
+    "story": {
+      "title": "איתן וזהבי",
+      "subtitle": "רוח בשדה",
+      "outfit": "A sky-blue long-sleeved shirt, moss-green overalls, and brown sneakers",
+      "coverMoment": "In an open field beneath a broad blue sky, the young storybook hero runs with a kite string in hand while a little golden fox cub bounds alongside and a red kite lifts just above the grass.",
+      "pages": [
+        {
+          "text": "זנב זז מאחורי אבן קטנה. איתן התכופף. שועל קטן הציץ.\n\"אני זהבי.\"\nהילד טפח על האדמה לידו. זהבי התיישב שם.",
+          "imagePrompt": "Medium shot at the edge of a field, with the young storybook hero crouching and patting a bare patch of ground. A little golden fox cub sits beside the patch, with a small stone behind him. A red kite and a wooden spool rest nearby.",
+          "outfit": "",
+          "hands": "patting the ground with one hand and resting the other on a knee"
+        },
+        {
+          "text": "בשדה הגדול היו רק שניהם. השמיים היו כחולים. איתן הצביע למעלה.\n\"אני רוצה שהעפיפון יגיע לשם.\"\nזהבי הרים את הראש.",
+          "imagePrompt": "Wide establishing shot of an open field beneath an expanse of blue sky. The young storybook hero points upward beside a red kite laid flat on the grass. A little golden fox cub looks up in the same direction.",
+          "outfit": "",
+          "hands": "pointing skyward with one hand and holding a wooden spool in the other"
+        },
+        {
+          "text": "הוא רץ עם החוט ביד. העפיפון נשאר על האדמה. זהבי רץ לידו. פתאום החוט נמתח. איתן עצר והסתכל אחורה.",
+          "imagePrompt": "Full-body shot from the side as the young storybook hero stops and looks back at a red kite lying in the grass. The string pulls tight toward a tall clump of grass, and a little golden fox cub is still mid-stride alongside.",
+          "outfit": "",
+          "hands": "gripping the wooden spool with both hands"
+        },
+        {
+          "text": "הזנב של העפיפון נתקע בדשא. זהבי הזיז את הדשא עם האף. איתן משך בזנב. הסרט האדום יצא.",
+          "imagePrompt": "Medium shot at grass level as the young storybook hero kneels beside the red kite and pulls its ribbon tail free. A little golden fox cub presses the tall grass aside with his nose.",
+          "outfit": "",
+          "hands": "pulling the red ribbon free with one hand and bracing against the ground with the other"
+        },
+        {
+          "text": "באה רוח. זהבי רץ ראשון. איתן רץ אחריו עם החוט. העפיפון עלה מעל שניהם.\n\"תראה, זהבי! הוא בשמיים!\"",
+          "imagePrompt": "Wide establishing shot across the field as the young storybook hero runs behind a little golden fox cub. The grass bends in the wind, and the kite string stretches diagonally to a red kite high against the blue sky.",
+          "outfit": "",
+          "hands": "holding the wooden spool in one hand and guiding the kite string with the other"
+        },
+        {
+          "text": "השמש ירדה מאחורי הגבעה. איתן גלגל את החוט. העפיפון ירד לדשא. זהבי חיכה לידו.\n\"בוא נעלה לראות כוכבים.\"",
+          "imagePrompt": "Full-body shot from the foot of a hill at sunset. The young storybook hero winds the string onto a wooden spool as the red kite settles on the grass next to a waiting little golden fox cub.",
+          "outfit": "",
+          "hands": "holding the spool in one hand and winding the string with the other"
+        },
+        {
+          "text": "על הגבעה כבר היה חושך. שניהם שכבו על הדשא. העפיפון היה לידם.\n\"אחד, שניים. הנה עוד כוכב!\"\nזהבי הזיז אוזן.",
+          "imagePrompt": "Wide establishing shot of a grassy hilltop under a clear night sky. The young storybook hero lies on his back beside a little golden fox cub and points at a star. The red kite rests on the grass beside them.",
+          "outfit": "",
+          "hands": "pointing at a star with one hand and resting the other on the grass"
+        },
+        {
+          "text": "איתן החזיק את זהבי צמוד ללחי. האוזן של זהבי דגדגה לו את הלחי. הוא לא זז.\n\"תודה, זהבי,\" לחש.",
+          "imagePrompt": "Close-up at grass level on the hilltop at night. The young storybook hero holds a little golden fox cub close while one fox ear brushes his cheek. A few stars show above them.",
+          "outfit": "",
+          "hands": "gently supporting the fox cub against his cheek"
+        },
+        {
+          "text": "במטבח היה חם. הוא שם את העפיפון ליד הדלת.\n\"נכין עוגיות?\"\nזהבי דחף אליו קערה עם האף.",
+          "imagePrompt": "Full-body shot from inside a warmly lit kitchen. The young storybook hero sets the red kite beside the door. A little golden fox cub nudges a mixing bowl across a low wooden bench toward him.",
+          "outfit": "",
+          "hands": "setting the red kite down beside the door"
+        },
+        {
+          "text": "הבצק נדבק לו לאצבעות. הוא ניסה לנער אותו. זהבי דחף אליו כף עץ. עם הכף הוא הוריד את הבצק מהאצבעות.",
+          "imagePrompt": "Close-up of a kitchen work surface. The young storybook hero scrapes sticky dough from his fingers over a mixing bowl with a wooden spoon. A little golden fox cub watches with his chin just above the edge of the bench.",
+          "outfit": "",
+          "hands": "holding one hand over the bowl and scraping dough from its fingers with a wooden spoon"
+        },
+        {
+          "text": "מהבצק יצאו עיגולים קטנים. זהבי דחף את העוגיות על השולחן. אבא שם את העוגיות בתנור. איתן התיישב ליד זהבי.",
+          "imagePrompt": "Medium shot across the kitchen. Dad slides a baking tray of small dough rounds into the oven. At the kitchen table, the young storybook hero settles onto a bench next to a little golden fox cub.",
+          "outfit": "",
+          "hands": "resting on the bench for balance"
+        },
+        {
+          "text": "כל המטבח הריח מעוגיות. אבא הביא צלחת לשולחן. איתן זז קצת על הספסל.\n\"יש פה מקום גם בשבילך.\"\nזהבי התקרב עד שנגע בו.",
+          "imagePrompt": "Medium shot from the end of the kitchen table as Dad sets down a plate of round cookies. The young storybook hero shifts along the wooden bench, and a little golden fox cub nestles against his side.",
+          "outfit": "",
+          "hands": "braced on the bench as he shifts sideways"
+        }
+      ]
+    },
+    "diff": {
+      "removed": [
+        "גור",
+        "שועלים",
+        "הרחב",
+        "מעליהם",
+        "נמתחו",
+        "שמיים",
+        "נתפס",
+        "באף",
+        "תקוע",
+        "אל",
+        "נח",
+        "רגע",
+        "בבית",
+        "להם",
+        "מטבח",
+        "הניח",
+        "נאפה",
+        "ריח",
+        "מילא"
+      ],
+      "added": [
+        "שועל",
+        "קטן",
+        "הילד",
+        "הגדול",
+        "השמיים",
+        "הזנב",
+        "נתקע",
+        "האף",
+        "לדשא",
+        "הנה",
+        "כוכב",
+        "לו",
+        "הלחי",
+        "במטבח",
+        "נכין",
+        "כל",
+        "הריח",
+        "מעוגיות"
+      ],
+      "removedHard": [],
+      "addedHard": [],
+      "hardBefore": [
+        "טפח",
+        "בעשב",
+        "העשב",
+        "המגש"
+      ],
+      "hardAfter": [
+        "טפח",
+        "בעשב",
+        "העשב",
+        "המגש"
+      ]
+    },
+    "history": [
+      {
+        "attempt": 1,
+        "fails": 0,
+        "blocking": true
+      }
+    ]
+  },
+  {
+    "age": "4",
+    "written": {
+      "title": "איתן והשועל הקטן",
+      "subtitle": "חבר עם זנב",
+      "outfit": "A soft blue long-sleeve shirt, tan trousers, and brown lace-up shoes",
+      "coverMoment": "In an open field beneath a broad blue sky, the young storybook hero holds the line of a red kite while a small golden fox cub pounces on its shadow in the grass.",
+      "pages": [
+        {
+          "text": "בקצה השדה זז העשב ליד הנעל של איתן. מתחת לעלים ישב גור שועלים קטן. קצה הזנב שלו היה בצבע של דבש. ״אני אקרא לך זהבי,״ אמר איתן והושיט יד.",
+          "imagePrompt": "Wide establishing shot of the edge of a grassy field under a blue sky. The young storybook hero crouches beside a leafy bush and reaches toward a small fox cub with a honey-colored tail tip. A red kite lies in the grass nearby.",
+          "outfit": "",
+          "hands": "with one hand extended toward the cub and the other braced on one knee"
+        },
+        {
+          "text": "האף הקר של זהבי נגע לו באצבע. איתן זז קצת ופינה לו מקום. העפיפון האדום היה מונח על ברכיו. ״רוצה להעיף אותו איתי?״ הזנב של זהבי דפק על העשב.",
+          "imagePrompt": "Full-body shot of the young storybook hero sitting in the grass with a red kite across his knees. A small golden fox cub touches an offered finger with its nose, its tail brushing the grass.",
+          "outfit": "",
+          "hands": "with one finger offered to the cub and the other hand steadying the kite"
+        },
+        {
+          "text": "מן העשב הוא הרים את העפיפון מעל הראש ורץ לאורך השיחים. זהבי רץ לידו. ברגע שאיתן שחרר את העפיפון, הוא נפל על העשב. ״אולי הוא כבד מדי,״ אמר והרים אותו בשתי ידיים.",
+          "imagePrompt": "Full-body shot from beside a row of tall bushes. The young storybook hero bends to pick up a red kite from the grass. Its line lies slack, and the small golden fox cub has stopped beside the kite.",
+          "outfit": "",
+          "hands": "gripping both sides of the fallen kite"
+        },
+        {
+          "text": "זהבי דחף את האף בין השיחים ויצא מהצד השני. שם העשב התכופף כולו לאותו כיוון. איתן עבר אחריו, והרוח הרימה קצה אחד של העפיפון. ״כאן הוא לא כבד,״ אמר.",
+          "imagePrompt": "Wide establishing shot from the open side of a hedge. The young storybook hero steps through a low gap behind a small golden fox cub. Grass bends across the field, and the wind lifts one corner of the red kite.",
+          "outfit": "",
+          "hands": "holding the lower edges of the kite as the wind catches one corner"
+        },
+        {
+          "text": "הפעם העפיפון עלה מעל השדה. החוט החליק בין האצבעות, עד שאיתן תפס אותו חזק. זהבי קפץ על הצל של העפיפון, אבל הצל ברח לו על העשב. מעליהם היו רק שמיים כחולים.",
+          "imagePrompt": "Wide establishing shot across the open field, with a red kite high in the broad blue sky. The young storybook hero holds the taut line while a small golden fox cub leaps toward the moving kite shadow in the grass.",
+          "outfit": "",
+          "hands": "holding the reel in one hand and gripping the taut line with the other"
+        },
+        {
+          "text": "כשהשמש ירדה, הופיע כוכב מעל הגבעה. ״בוא נראה אם יש עוד,״ אמר איתן. הוא משך בחוט עד שהעפיפון ירד אליו. זהבי חיכה ליד השביל, ומשם הם עלו יחד עם העפיפון.",
+          "imagePrompt": "Full-body shot from the side of a hill path at dusk. The young storybook hero walks uphill carrying the red kite, with a small golden fox cub close beside him. A single star shines above the hill.",
+          "outfit": "",
+          "hands": "carrying the kite at one side and holding the reel in the other hand"
+        },
+        {
+          "text": "על ראש הגבעה שכבו שניהם על הגב. איתן הצביע לשמיים. ״אחד, שניים, שלושה. רגע, אחד התחבא לך מאחורי האוזן.״ כשהגור הזיז את האוזן, הכוכב הופיע שוב.",
+          "imagePrompt": "Wide establishing shot from behind the crest of the hill at night. The young storybook hero and a small golden fox cub lie side by side on their backs. The hero points toward a star just above the cub's ear. The red kite rests nearby.",
+          "outfit": "",
+          "hands": "with one hand pointing at a star and the other resting in the grass"
+        },
+        {
+          "text": "זהבי התגלגל אליו בלי לקום. איתן הרים אותו בשתי ידיים וקירב אותו אל הלחי. השפם של הגור דגדג אותו. ״תודה שמצאת את הרוח,״ לחש איתן. למטה דלק האור בחלון המטבח.",
+          "imagePrompt": "Close-up on the dark hillside as the young storybook hero cradles a small golden fox cub close to his cheek and whispers to it. A warm kitchen window glows far below in the background.",
+          "outfit": "",
+          "hands": "gently supporting the fox cub close to his cheek"
+        },
+        {
+          "text": "בבית נשען העפיפון על הקיר ליד הדלת. זהבי הלך אחרי איתן למטבח החם. אמא כבר שמה קערה עם בצק על השולחן. ״אפשר להכין עוגייה עם אוזניים?״ שאל איתן ומשך אליו את הקערה.",
+          "imagePrompt": "Medium shot across a warm kitchen table. The young storybook hero pulls a bowl of cookie dough closer. His mother stands beside the table, and a small golden fox cub peers up from beside a chair. The red kite rests against the wall by the doorway.",
+          "outfit": "",
+          "hands": "pulling the dough bowl closer by its rim"
+        },
+        {
+          "text": "הוא לחץ על כדור בצק עד שנעשה שטוח. אחר כך הוסיף לו שתי אוזניים קטנות. זהבי הטה את הראש והרים אוזן אחת. איתן קיפל קצת את אחת מאוזני הבצק.",
+          "imagePrompt": "Medium shot at table height in the kitchen. The young storybook hero bends one dough ear on a fox-shaped cookie on a baking tray. At the edge of the frame, a small golden fox cub tilts its head with one ear raised.",
+          "outfit": "",
+          "hands": "bending one dough ear with two fingers and steadying the tray with the other hand"
+        },
+        {
+          "text": "אמא הכניסה את העוגיות לתנור. איתן התיישב על כיסא והניח את הידיים על הברכיים. זהבי שם את הסנטר על הנעל שלו. עד שאמא הוציאה את העוגיות, המטבח כבר התמלא בריח מתוק.",
+          "imagePrompt": "Full-body shot in the kitchen, with the young storybook hero seated on a low chair and a small golden fox cub resting its chin on his shoe. In the background, his mother lifts the tray of cookies out of the oven.",
+          "outfit": "",
+          "hands": "resting on his knees"
+        },
+        {
+          "text": "כשהעוגיות כבר לא היו חמות, איתן הרים את העוגייה עם האוזניים. ״זה אתה,״ אמר והחזיק אותה ליד זהבי. אחר כך נגס באוזן של העוגייה. זהבי הזיז את שלו והתגלגל על הגב.",
+          "imagePrompt": "Medium shot at floor level in the warm kitchen. The young storybook hero sits beside a small golden fox cub that has rolled onto its back. He holds a fox-shaped cookie with one ear bitten off and catches the crumbs in his open palm.",
+          "outfit": "",
+          "hands": "holding the bitten cookie in one hand and catching crumbs in the other"
+        }
+      ]
+    },
+    "story": {
+      "title": "איתן והשועל הקטן",
+      "subtitle": "חבר עם זנב",
+      "outfit": "A soft blue long-sleeve shirt, tan trousers, and brown lace-up shoes",
+      "coverMoment": "In an open field beneath a broad blue sky, the young storybook hero holds the line of a red kite while a small golden fox cub pounces on its shadow in the grass.",
+      "pages": [
+        {
+          "text": "בקצה השדה זז העשב ליד הנעל של איתן. מתחת לעלים ישב גור קטן של שועל. קצה הזנב שלו היה בצבע של דבש. ״אני אקרא לך זהבי״, אמר איתן והושיט יד.",
+          "imagePrompt": "Wide establishing shot of the edge of a grassy field under a blue sky. The young storybook hero crouches beside a leafy bush and reaches toward a small fox cub with a honey-colored tail tip. A red kite lies in the grass nearby.",
+          "outfit": "",
+          "hands": "with one hand extended toward the cub and the other braced on one knee"
+        },
+        {
+          "text": "האף הקר של זהבי נגע באצבע של איתן. איתן זז קצת ופינה לגור מקום לידו. העפיפון האדום נח על הברכיים שלו. ״רוצה להעיף אותו איתי?״ הזנב של זהבי דפק על העשב.",
+          "imagePrompt": "Full-body shot of the young storybook hero sitting in the grass with a red kite across his knees. A small golden fox cub touches an offered finger with its nose, its tail brushing the grass.",
+          "outfit": "",
+          "hands": "with one finger offered to the cub and the other hand steadying the kite"
+        },
+        {
+          "text": "הוא הרים את העפיפון מהעשב והחזיק אותו מעל הראש. זהבי רץ איתו ליד השיחים. העפיפון נפל ברגע שהילד עזב אותו. ״אולי הוא כבד מדי״, אמר והרים אותו בשתי ידיים.",
+          "imagePrompt": "Full-body shot from beside a row of tall bushes. The young storybook hero bends to pick up a red kite from the grass. Its line lies slack, and the small golden fox cub has stopped beside the kite.",
+          "outfit": "",
+          "hands": "gripping both sides of the fallen kite"
+        },
+        {
+          "text": "זהבי דחף את האף בין השיחים ויצא מהצד השני. שם כל העשב התכופף לאותו צד. איתן עבר אחריו. הרוח הרימה קצה אחד של העפיפון. ״כאן הוא לא כבד״, אמר.",
+          "imagePrompt": "Wide establishing shot from the open side of a hedge. The young storybook hero steps through a low gap behind a small golden fox cub. Grass bends across the field, and the wind lifts one corner of the red kite.",
+          "outfit": "",
+          "hands": "holding the lower edges of the kite as the wind catches one corner"
+        },
+        {
+          "text": "הפעם העפיפון עלה מעל השדה. החוט החליק בין האצבעות, אבל הילד תפס אותו חזק. זהבי קפץ על הצל של העפיפון. הצל ברח לו על העשב. מעליהם היו רק שמיים כחולים.",
+          "imagePrompt": "Wide establishing shot across the open field, with a red kite high in the broad blue sky. The young storybook hero holds the taut line while a small golden fox cub leaps toward the moving kite shadow in the grass.",
+          "outfit": "",
+          "hands": "holding the reel in one hand and gripping the taut line with the other"
+        },
+        {
+          "text": "כשהשמש ירדה, הופיע כוכב מעל הגבעה. ״בוא נראה אם יש עוד״, אמר איתן. הוא משך בחוט עד שהעפיפון ירד אליו. זהבי חיכה ליד השביל. משם הם עלו יחד עם העפיפון.",
+          "imagePrompt": "Full-body shot from the side of a hill path at dusk. The young storybook hero walks uphill carrying the red kite, with a small golden fox cub close beside him. A single star shines above the hill.",
+          "outfit": "",
+          "hands": "carrying the kite at one side and holding the reel in the other hand"
+        },
+        {
+          "text": "בראש הגבעה שכבו שניהם על הגב. הילד הצביע על השמיים. ״אחד, שניים, שלושה. רגע, אחד התחבא לך מאחורי האוזן.״ זהבי הזיז את האוזן, והכוכב הופיע שוב.",
+          "imagePrompt": "Wide establishing shot from behind the crest of the hill at night. The young storybook hero and a small golden fox cub lie side by side on their backs. The hero points toward a star just above the cub's ear. The red kite rests nearby.",
+          "outfit": "",
+          "hands": "with one hand pointing at a star and the other resting in the grass"
+        },
+        {
+          "text": "בלי לקום, זהבי התגלגל עד לאיתן. איתן הרים אותו בשתי ידיים וקירב אותו ללחי. השפם של הגור דגדג אותו. ״תודה שמצאת את הרוח״, לחש. למטה דלק אור בחלון המטבח.",
+          "imagePrompt": "Close-up on the dark hillside as the young storybook hero cradles a small golden fox cub close to his cheek and whispers to it. A warm kitchen window glows far below in the background.",
+          "outfit": "",
+          "hands": "gently supporting the fox cub close to his cheek"
+        },
+        {
+          "text": "בבית העפיפון נשען על הקיר ליד הדלת. זהבי הלך אחרי איתן למטבח החם. אמא כבר שמה קערה עם בצק על השולחן. ״אפשר להכין עוגייה עם אוזניים?״ הוא שאל ומשך אליו את הקערה.",
+          "imagePrompt": "Medium shot across a warm kitchen table. The young storybook hero pulls a bowl of cookie dough closer. His mother stands beside the table, and a small golden fox cub peers up from beside a chair. The red kite rests against the wall by the doorway.",
+          "outfit": "",
+          "hands": "pulling the dough bowl closer by its rim"
+        },
+        {
+          "text": "בידיים שלו היה כדור בצק. הוא לחץ עליו עד שהיה שטוח והוסיף לו שתי אוזניים קטנות. זהבי הזיז את הראש הצידה והרים אוזן. הילד קיפל קצת אוזן אחת של העוגייה.",
+          "imagePrompt": "Medium shot at table height in the kitchen. The young storybook hero bends one dough ear on a fox-shaped cookie on a baking tray. At the edge of the frame, a small golden fox cub tilts its head with one ear raised.",
+          "outfit": "",
+          "hands": "bending one dough ear with two fingers and steadying the tray with the other hand"
+        },
+        {
+          "text": "אמא הכניסה את העוגיות לתנור. איתן התיישב ושם את הידיים על הברכיים. ליד הכיסא זהבי שם את הראש על הנעל של איתן. כשאמא הוציאה את העוגיות, כבר היה במטבח ריח מתוק.",
+          "imagePrompt": "Full-body shot in the kitchen, with the young storybook hero seated on a low chair and a small golden fox cub resting its chin on his shoe. In the background, his mother lifts the tray of cookies out of the oven.",
+          "outfit": "",
+          "hands": "resting on his knees"
+        },
+        {
+          "text": "רק כשהעוגיות כבר לא היו חמות, הוא הרים את העוגייה עם האוזניים. ״זה אתה״, אמר והחזיק אותה ליד זהבי. אחר כך נתן ביס באוזן של העוגייה. זהבי הזיז את האוזן שלו והתגלגל על הגב.",
+          "imagePrompt": "Medium shot at floor level in the warm kitchen. The young storybook hero sits beside a small golden fox cub that has rolled onto its back. He holds a fox-shaped cookie with one ear bitten off and catches the crumbs in the other palm.",
+          "outfit": "",
+          "hands": "holding the bitten cookie in one hand and catching crumbs in the other"
+        }
+      ]
+    },
+    "diff": {
+      "removed": [
+        "שועלים",
+        "מונח",
+        "ברכיו",
+        "מן",
+        "ורץ",
+        "לאורך",
+        "שאיתן",
+        "שחרר",
+        "כולו",
+        "כיוון",
+        "והרוח",
+        "ומשם",
+        "ראש",
+        "לשמיים",
+        "כשהגור",
+        "הכוכב",
+        "אל",
+        "הלחי",
+        "האור",
+        "שנעשה",
+        "הוסיף",
+        "הטה",
+        "מאוזני",
+        "הבצק",
+        "כיסא",
+        "והניח",
+        "שאמא",
+        "התמלא",
+        "בריח",
+        "נגס"
+      ],
+      "added": [
+        "שועל",
+        "לגור",
+        "נח",
+        "מהעשב",
+        "איתו",
+        "שהילד",
+        "עזב",
+        "כל",
+        "צד",
+        "הילד",
+        "משם",
+        "בראש",
+        "השמיים",
+        "והכוכב",
+        "לאיתן",
+        "ללחי",
+        "אור",
+        "בידיים",
+        "עליו",
+        "שהיה",
+        "והוסיף",
+        "הצידה",
+        "ושם",
+        "הכיסא",
+        "השעין",
+        "כשאמא",
+        "במטבח",
+        "ריח",
+        "נתן",
+        "ביס"
+      ],
+      "removedHard": [],
+      "addedHard": [],
+      "hardBefore": [
+        "הסנטר"
+      ],
+      "hardAfter": [
+        "הסנטר"
+      ]
+    },
+    "history": [
+      {
+        "attempt": 1,
+        "fails": 0,
+        "blocking": true
+      }
+    ]
+  }
+]

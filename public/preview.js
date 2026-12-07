@@ -58,7 +58,11 @@ function createPageCard(page, index, imageSrc) {
 
   var imgHtml = imageSrc
     ? '<img src="' + imageSrc + '" alt="Page ' + (index+1) + '"/>'
-    : '<div class="page-img-loading"><div class="page-img-spinner"></div><span>' + (typeof i18nT === "function" ? i18nT("previewStep3") : "Illustrating the pages") + ' ' + (index+1) + '...</span></div>';
+    // previewStep4, not previewStep3. The waiting-screen steps were renumbered
+    // on 2026-12-03 when editing became its own step, so step 3 is now
+    // "editing the language" — this spinner would have read "Editing the
+    // language 3...". Keyed by meaning here, not by position in a list.
+    : '<div class="page-img-loading"><div class="page-img-spinner"></div><span>' + (typeof i18nT === "function" ? i18nT("previewStep4") : "Illustrating the pages") + ' ' + (index+1) + '...</span></div>';
 
   card.innerHTML =
     '<div class="page-num">Page ' + (index+1) + '</div>' +

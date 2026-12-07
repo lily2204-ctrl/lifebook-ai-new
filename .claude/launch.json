@@ -1,0 +1,53 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "lifebook",
+      "runtimeExecutable": "node",
+      "runtimeArgs": [
+        "--env-file=.env",
+        "server.js"
+      ],
+      "port": 8080
+    },
+    {
+      "name": "lifebook-admin",
+      "runtimeExecutable": "node",
+      "runtimeArgs": [
+        "--env-file=.env",
+        "--env-file=/tmp/local-admin.env",
+        "server.js"
+      ],
+      "port": 8080
+    },
+    {
+      "name": "lifebook-private",
+      "runtimeExecutable": "/Users/lilybendavid/.nvm/versions/node/v24.14.1/bin/node",
+      "runtimeArgs": [
+        "--env-file=.env",
+        "--env-file=/tmp/private-mode.env",
+        "server.js"
+      ],
+      "port": 8099
+    },
+    {
+      "name": "lifebook-promptdump",
+      "runtimeExecutable": "/Users/lilybendavid/.nvm/versions/node/v24.14.1/bin/node",
+      "runtimeArgs": [
+        "--env-file=.env",
+        "--env-file=/tmp/prompt-dump.env",
+        "server.js"
+      ],
+      "port": 8098
+    },
+    {
+      "name": "book-monitor",
+      "runtimeExecutable": "/Users/lilybendavid/.nvm/versions/node/v24.14.1/bin/node",
+      "runtimeArgs": [
+        "--env-file=.env",
+        "tools/book-monitor/monitor.cjs"
+      ],
+      "port": 8123
+    }
+  ]
+}

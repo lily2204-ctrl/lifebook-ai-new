@@ -144,7 +144,19 @@
   <a class="nav-brand" href="index.html">
     <img src="assets/branding/lifebook-logo.webp" alt="Lifebook" style="height:54px;width:auto;display:block"/>
   </a>
-  <button class="nav-lang" id="langToggle" type="button" onclick="toggleLang()">🌐 English</button>
+  <!-- ENGLISH IS OFF — owner ruling 2026-12-03. The toggle is hidden, not
+       deleted, so turning English back on is one attribute.
+       Why: in the wizard this button does not only translate the page, it
+       chooses the BOOK's language (crop.js reads the same lifebook_lang key
+       and sends it as `language`). Law 3 — the writing-quality law in
+       LIFEBOOK_SPEC.md §1ב — is asked for in every language but MEASURED only
+       in Hebrew: every checker in law3.js reads Hebrew. An English book would
+       therefore be written to rules that nothing verifies. Offering the choice
+       while the server refuses it (see `language: "he"` in server.js) would be
+       worse than not offering it.
+       Turn back on only after the English checkers exist and are proved on
+       real English text. -->
+  <button class="nav-lang" id="langToggle" type="button" onclick="toggleLang()" hidden>🌐 English</button>
 </nav>
 
 <main class="wizard-shell" id="mainShell">
