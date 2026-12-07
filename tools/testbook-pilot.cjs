@@ -272,14 +272,28 @@ async function report(bookId) {
 
   // Law 1.3 and the hands rule, checked on what the writing model actually wrote.
   const APPEAR = /\b(curly|wavy|straight hair|hair colou?r|skin tone|blue eyes|brown eyes|dark eyes|green eyes|freckl|dimple|blonde?|brunette|toddler|\d+[- ]year[- ]old|same face|complexion|fair skin|olive skin)\b/i;
-  const HANDS  = /\b(hand|hands|holding|holds|clutch|grips?|gripping|arms?|fingers)\b/i;
+  // The hands check asks the page's OWN `hands` field whether it reached the
+  // prompt, instead of hunting for hand-ish verbs. The word list was the wrong
+  // instrument: it reported page 5 of the test book as missing because the
+  // scene said "carrying the kite and its gathered string" and "carrying" was
+  // not on the list. The hands WERE assigned — composeImagePrompt skipped the
+  // splice as redundant (the `!out.includes(h)` guard in server.js). Adding
+  // "carrying" would only move the next false negative to the next verb nobody
+  // thought of; the field is the authority, so the field is the test.
+  const handsReached = (p) => {
+    const h = String(p.hands || '').trim()
+      .replace(/^the hero's hands are\s+/i, '').replace(/\.$/, '').toLowerCase();
+    if (!h) return false;                       // nothing was assigned at all
+    const t = String(p.imagePrompt || '').toLowerCase();
+    return t.includes(h) || /\bthe hero's hands are\b/.test(t);
+  };
   console.log(`\n── imagePrompt audit (law 1.3 + the hands rule) ───────────────`);
   let appearHits = 0, handsMissing = [];
   (story.pages || []).forEach((p, i) => {
     const t = p.imagePrompt || '';
     const a = t.match(APPEAR);
     if (a) { appearHits++; console.log(`  page ${i}: APPEARANCE WORD "${a[0]}" → ${t.slice(0,110)}`); }
-    if (!HANDS.test(t)) handsMissing.push(i);
+    if (!handsReached(p)) handsMissing.push(i);
   });
   console.log(`  appearance words: ${appearHits}/${story.pages?.length || 0} pages  (target 0)`);
   console.log(`  hands described : ${(story.pages?.length || 0) - handsMissing.length}/${story.pages?.length || 0} pages` +
