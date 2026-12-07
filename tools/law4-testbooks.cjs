@@ -138,11 +138,26 @@ function printPlan(book, variant) {
   return m;
 }
 
+// Merges rather than overwrites, so running one arm does not erase the other.
+function rememberArm(variant, bookId) {
+  fs.mkdirSync(OUT, { recursive: true });
+  const file = path.join(OUT, 'bookids.json');
+  let ids = {};
+  try { ids = JSON.parse(fs.readFileSync(file, 'utf8')); } catch { /* first write */ }
+  ids[variant] = bookId;
+  fs.writeFileSync(file, JSON.stringify(ids, null, 2));
+}
+
 async function plan(only) {
   const variants = only ? [only] : ['narrow', 'wide'];
   const ids = {};
   for (const v of variants) {
     const bookId = await createBook(v);
+    // Recorded the moment the book exists, not at the end of the loop: a run of
+    // one arm, or a run that dies halfway, must still leave the arm of every
+    // book it created on disk. That gap is what let the wide book be replanned
+    // as narrow.
+    rememberArm(v, bookId);
     await seedAll(bookId);
     console.log('כל 13 משבצות האיור מולאו בזמני — הסיפור ייכתב, ואף איור לא ייוצר');
     const t0 = Date.now();
@@ -271,13 +286,18 @@ async function dryrun() {
 
 (async () => {
   const [cmd, a, b] = process.argv.slice(2);
+  // The arm is never guessed. It used to default to 'narrow' when the id map was
+  // missing, and on 2026-12-07 that silently rewrote the WIDE book under the
+  // narrow standard — a run of 4 pages in one place passed a gate that allows 3,
+  // and the only hint was the word "narrow" in the output filename. An
+  // experiment whose arm can be chosen by a fallback is not an experiment.
   const variantOf = (id) => {
     if (b === 'narrow' || b === 'wide') return b;
     try {
       const ids = JSON.parse(fs.readFileSync(path.join(OUT, 'bookids.json'), 'utf8'));
       for (const [v, bookId] of Object.entries(ids)) if (bookId === id) return v;
-    } catch { /* no map yet */ }
-    return 'narrow';
+    } catch { /* no map yet — handled below */ }
+    throw new Error(`לא ידוע לאיזו זרוע שייך הספר ${id}. הוסף narrow או wide בסוף הפקודה — הכלי לא ינחש זרוע ניסוי.`);
   };
   switch (cmd) {
     case 'dryrun': await dryrun(); break;

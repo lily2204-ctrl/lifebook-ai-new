@@ -64,8 +64,23 @@ export const SITUATIONS = {
 };
 export const MIN_SITUATIONS = 4;
 
+// The count is of COUNTED characters, which is not the same as the number of
+// entries in the cast. Owner ruling 2026-12-07, after reading the first two test
+// plans: "in both books the two secondary characters are the teddy and mum. The
+// teddy is the child's own object from the request, so in practice only mum was
+// added. That is exactly my original complaint: there are no new participants."
+//
+// So a companion — a toy, an object or a pet the customer named in her own
+// request — is carried in the cast (it needs a fixed look like anything else the
+// illustrator draws) but is NOT counted towards this minimum. The teddy is the
+// fox: it was never the variety, it was the thing the variety was missing from.
 export const CAST_MIN = 2;
 export const CAST_MAX = 3;
+// And at least one of the counted characters must be somebody the hero MEETS
+// during the story — a friend, a child at the park, a neighbour, a grandmother,
+// an animal met on the way. A household adult who was there from page 0 does not
+// satisfy this on its own.
+export const MIN_MET_IN_STORY = 1;
 // Human page numbers, not indices: "the second character enters by page 5".
 export const SECOND_CAST_BY_PAGE = 5;
 
@@ -101,8 +116,10 @@ ${jsonRules(s)}`;
 }
 
 function castAndPlotRules() {
-  return `- ${CAST_MIN} or ${CAST_MAX} secondary characters — BESIDES the hero, who is never one of them and is never listed in the cast. The hero is in every scene by definition; the cast list is only for the others. The SECOND of them appears no later than page ${SECOND_CAST_BY_PAGE}. Vary them: do not write two children the same age, or two grandmothers. An animal, a grown-up, an older child, a much younger child — different ages, different sizes, different kinds.
-- Every secondary character has a JOB IN THE PLOT: she helps, she gets in the way, or she changes something. A character who is only there to be sweet does not belong in the book.
+  return `- ${CAST_MIN} or ${CAST_MAX} COUNTED secondary characters — BESIDES the hero, who is never one of them and is never listed in the cast. The hero is in every scene by definition; the cast list is only for the others. The SECOND of them appears no later than page ${SECOND_CAST_BY_PAGE}. Vary them: do not write two children the same age, or two grandmothers. An animal, a grown-up, an older child, a much younger child — different ages, different sizes, different kinds.
+- A toy, an object or a pet that the CUSTOMER NAMED IN HER REQUEST is a COMPANION, not one of those counted characters. Put it in the cast with "companion": true so the illustrator draws it the same way every time — and then it does not count towards the ${CAST_MIN}. It was already the child's, so bringing it along adds nobody. The counted characters are on top of it.
+- At least ${MIN_MET_IN_STORY} of the counted characters is somebody the hero MEETS DURING THE STORY — a friend, a child at the playground, a neighbour, a shopkeeper, a grandmother she goes to visit, an animal met on the way. Mark it "metInStory": true. A grown-up who was already at home on page 0 is a legitimate counted character but does NOT satisfy this: somebody new has to enter the hero's world inside the book.
+- Every counted character has a JOB IN THE PLOT: she helps, she gets in the way, or she changes something. A character who is only there to be sweet does not belong in the book. The one the hero meets especially — if the plot would be identical without her, she is decoration.
 - Use at least ${MIN_SITUATIONS} of these six kinds of page, and label each page with the one it is: ${Object.keys(SITUATIONS).join(", ")}.
 - The plot needs a GOAL the hero wants, a REAL OBSTACLE that genuinely stands in the way (not a worry, not a feeling — something that is actually in the road), at least one TWIST where things turn out other than expected, and an ENDING that closes what the opening opened.
 - One page has a moment of humour and one page has a moment of warmth — both shown through what somebody DOES, never through a word naming a feeling. The age-language rule above is not relaxed for them.
@@ -113,7 +130,7 @@ function jsonRules(s) {
   return `- Add a "scenePlan" object to your JSON, and the fields below to every page. All of it in ENGLISH, including names, exactly like the other fields the illustrator reads:
   "scenePlan": {
     "places": [ { "id": "short-slug", "name": "the kitchen", "look": "what the illustrator must draw there, one sentence" } ],
-    "cast":   [ { "id": "short-slug", "nameInStory": "exactly as the name is written in the story text, in the story's own language", "look": "the fixed appearance the illustrator draws every single time, one sentence, never the hero's face", "role": "what this character does to the plot" } ],
+    "cast":   [ { "id": "short-slug", "nameInStory": "exactly as the name is written in the story text, in the story's own language", "look": "the fixed appearance the illustrator draws every single time, one sentence, never the hero's face", "role": "what this character does to the plot", "companion": true ONLY for a toy/object/pet the customer named in her request, "metInStory": true for a character the hero meets during the story } ],
     NOTE on "cast": secondary characters ONLY. Never an entry for the hero — not under "hero", not under the hero's own name, not even to say the photograph is the reference. The hero's appearance comes from the photograph and from nowhere else, and an entry here would put words about the hero into the illustration instruction, which is forbidden. Same for a page's "characters" list: it names the OTHERS present on that page, never the hero.
     "plot":   { "goal": "", "obstacle": "", "twist": "", "ending": "" }
   }
@@ -124,7 +141,7 @@ function jsonRules(s) {
     "characters": [ "cast ids of the SECONDARY characters present on this page — never the hero" ],
     "wow": true on the single wow page and false everywhere else,
     "humour": true on the one humour page, "warmth": true on the one warmth page.
-- EXACTLY ${CAST_MIN} or ${CAST_MAX} entries in "cast". Count them before you respond, and do not count the hero — the hero is not in the list.
+- EXACTLY ${CAST_MIN} or ${CAST_MAX} entries in "cast" that are NOT marked "companion": true. Count them before you respond. Do not count the hero — the hero is not in the list at all — and do not count a companion. A companion entry is extra and sits outside that number. At least ${MIN_MET_IN_STORY} of the counted ones carries "metInStory": true.
 - ${s.singlePlace ? "There is one place, so every page points at it." : `At least ${s.minPlaces} entries in "places", and no more than ${s.maxConsecutive} consecutive pages may share a "place".`}`;
 }
 
@@ -146,6 +163,11 @@ export function parseScenePlan(data) {
       nameInStory: str(c?.nameInStory),
       look: str(c?.look),
       role: str(c?.role),
+      // Absent means false, deliberately: a writer that omits the flag gets its
+      // entry COUNTED, which fails loudly on the minimum, rather than silently
+      // excused from it. The safe default is the strict one.
+      companion: c?.companion === true,
+      metInStory: c?.metInStory === true,
     })),
     plot: {
       goal:     str(plan.plot?.goal),
@@ -209,6 +231,17 @@ export function isHeroEntry(entry = {}, childName = "") {
   if (child && (name === child || id.toLowerCase() === child.toLowerCase())) return true;
   return false;
 }
+
+// Companion and met-in-story are DECLARED by the writer, never inferred from the
+// customer's words. The alternative was a noun list over the story idea —
+// "דובי", "teddy", "dog" — and that is the same mistake this file has now
+// recorded seven times: a word list cannot tell the child's own toy from a toy
+// she finds in a shop window on page 6, and it knows only the nouns somebody
+// thought to type into it. A declaration can lie; arithmetic on it cannot be
+// wrong about what it counted, and the lie is what the owner's eye on the plan
+// is for.
+export function isCompanion(entry = {}) { return entry?.companion === true; }
+export function isMetInStory(entry = {}) { return entry?.metInStory === true; }
 
 export function castLookSentence(story, pageIndex, protect = (s) => s, childName = "") {
   const cast = (story?.scenePlan?.cast || []).filter(c => !isHeroEntry(c, childName));
@@ -287,16 +320,31 @@ export function measureLaw4(story, { childAge, childName = "", standard, singleP
   if (heroEntries.length) {
     failures.push(`הגיבור הוכרז ברשימת הדמויות: ${heroEntries.map(c => `"${c.id}"`).join(", ")} — הרשימה היא לדמויות משנה בלבד, והמראה שבה מודבק לפרומפט מוגן מפני מסנן חוק 1.3`);
   }
-  if (secondary.length < CAST_MIN || secondary.length > CAST_MAX) {
-    failures.push(`דמויות משנה: ${secondary.length} (נדרש ${CAST_MIN}–${CAST_MAX})`);
+  // A companion stays in `secondary` for everything the illustrator needs — a
+  // fixed look, appearing on pages, being spliced into prompts — and comes out
+  // of `counted`, which is the only set the minimum is measured on.
+  const companions = secondary.filter(isCompanion);
+  const counted    = secondary.filter(c => !isCompanion(c));
+  if (counted.length < CAST_MIN || counted.length > CAST_MAX) {
+    failures.push(`דמויות משנה נספרות: ${counted.length} (נדרש ${CAST_MIN}–${CAST_MAX})${
+      companions.length ? ` — ${companions.length} מלווה/ים (${companions.map(c => c.nameInStory || c.id).join(", ")}) אינם נספרים` : ""}`);
   }
-  // Secondary characters only. The hero is on every page by definition, so
-  // counting it here would make "the second character" mean the first real one.
-  const secondaryIds = new Set(secondary.map(c => c.id));
-  const firstPageOf = new Map();
+  const met = counted.filter(isMetInStory);
+  if (met.length < MIN_MET_IN_STORY) {
+    failures.push(`דמויות שהילד פוגש בתוך הסיפור: ${met.length} (נדרש ${MIN_MET_IN_STORY}) — מלווה שהיה שלו מההתחלה ומבוגר מהבית אינם נחשבים`);
+  }
+  // First appearance of every non-hero entry, companion included — "declared and
+  // never drawn" is a defect for a companion exactly as much as for anybody else.
+  const firstPageAny = new Map();
   pages.forEach((p, i) => (p.characters || []).forEach(id => {
-    if (secondaryIds.has(id) && !firstPageOf.has(id)) firstPageOf.set(id, i);
+    if (!firstPageAny.has(id)) firstPageAny.set(id, i);
   }));
+  // The by-page-5 rule, though, is measured on the COUNTED set only. Measured
+  // reason: the companion is on page 0 in both test books, so including it would
+  // make "the second character" mean the first real one — and a friend arriving
+  // on page 11 would pass a rule written to force her in early.
+  const countedIds = new Set(counted.map(c => c.id));
+  const firstPageOf = new Map([...firstPageAny].filter(([id]) => countedIds.has(id)));
   const entries = [...firstPageOf.entries()].sort((a, b) => a[1] - b[1]);
   if (entries.length >= 2) {
     const secondHumanPage = entries[1][1] + 1;
@@ -304,7 +352,7 @@ export function measureLaw4(story, { childAge, childName = "", standard, singleP
       failures.push(`הדמות השנייה נכנסת בעמ' ${secondHumanPage} (נדרש עד עמ' ${SECOND_CAST_BY_PAGE})`);
     }
   }
-  const never = secondary.filter(c => !firstPageOf.has(c.id)).map(c => c.id);
+  const never = secondary.filter(c => !firstPageAny.has(c.id)).map(c => c.id);
   if (never.length) failures.push(`דמויות שהוכרזו ולא מופיעות באף עמוד: ${never.join(", ")}`);
   const noLook = secondary.filter(c => !c.look).map(c => c.id);
   if (noLook.length) failures.push(`דמויות ללא מראה קבוע: ${noLook.join(", ")} — בלעדיו הקוד לא יכול להדביק להן מראה זהה בכל עמוד`);
@@ -362,7 +410,9 @@ export function measureLaw4(story, { childAge, childName = "", standard, singleP
   judgement.push(`מכשול: ${plan.plot?.obstacle || "—"}`);
   judgement.push(`תפנית: ${plan.plot?.twist || "—"}`);
   judgement.push(`סוף: ${plan.plot?.ending || "—"}`);
-  for (const c of secondary) judgement.push(`תפקיד ${c.id}: ${c.role || "—"}`);
+  for (const c of secondary) {
+    judgement.push(`תפקיד ${c.id}${isCompanion(c) ? " (מלווה, לא נספר)" : isMetInStory(c) ? " (נפגש בסיפור)" : ""}: ${c.role || "—"}`);
+  }
   const humourPages = pages.map((p, i) => [i, p]).filter(([, p]) => p.humour === true).map(([i]) => i);
   const warmthPages = pages.map((p, i) => [i, p]).filter(([, p]) => p.warmth === true).map(([i]) => i);
   judgement.push(`עמוד הומור: ${humourPages.length ? humourPages.map(i => `עמ' ${i}`).join(", ") : "—"}`);
@@ -381,7 +431,9 @@ export function measureLaw4(story, { childAge, childName = "", standard, singleP
       places: distinct.size,
       worstRun,
       worstRunAt: worstAt,
-      cast: secondary.length,
+      cast: counted.length,
+      companions: companions.length,
+      met: met.length,
       situations: distinctSituations.size,
       wowPages: wow.length,
     },
@@ -414,13 +466,18 @@ export function formatPlan(story, measurement) {
   }
   L.push("");
   const heroName = measurement?.childName || "";
-  L.push(`דמויות משנה (${plan.cast.filter(c => !isHeroEntry(c, heroName)).length}):`);
+  const nonHero = plan.cast.filter(c => !isHeroEntry(c, heroName));
+  L.push(`דמויות משנה נספרות (${nonHero.filter(c => !isCompanion(c)).length}) + מלווים (${nonHero.filter(isCompanion).length}):`);
   for (const c of plan.cast) {
     const on = pages.map((pg, i) => [i, pg]).filter(([, pg]) => (pg.characters || []).includes(c.id)).map(([i]) => i);
     // A hero entry is shown rather than hidden: it is a declaration error the
     // owner should see, and the look in it is NOT spliced into any prompt.
     const hero = isHeroEntry(c, heroName) ? "  ← הגיבור, לא דמות משנה — לא מודבק לאף פרומפט" : "";
-    L.push(`  ${(c.nameInStory || c.id)} (${c.id}) — עמודים ${on.length ? on.join(", ") : "אף אחד"}${hero}`);
+    const kind = isHeroEntry(c, heroName) ? ""
+      : isCompanion(c) ? "  ← מלווה מהבקשה, לא נספר"
+      : isMetInStory(c) ? "  ← נפגש בתוך הסיפור, נספר"
+      : "  ← נספר";
+    L.push(`  ${(c.nameInStory || c.id)} (${c.id}) — עמודים ${on.length ? on.join(", ") : "אף אחד"}${hero}${kind}`);
     L.push(`      מראה קבוע: ${c.look || "— חסר"}`);
     L.push(`      תפקיד:     ${c.role || "— חסר"}`);
   }
@@ -442,7 +499,7 @@ export function formatPlan(story, measurement) {
   if (measurement) {
     L.push("");
     L.push(measurement.blocking
-      ? `שער חוק 4: עובר — ${measurement.counts.places} מקומות, רצף ${measurement.counts.worstRun}, ${measurement.counts.cast} דמויות, ${measurement.counts.situations} סוגי סיטואציה`
+      ? `שער חוק 4: עובר — ${measurement.counts.places} מקומות, רצף ${measurement.counts.worstRun}, ${measurement.counts.cast} דמויות נספרות (מהן ${measurement.counts.met} שנפגשות בסיפור) + ${measurement.counts.companions} מלווים, ${measurement.counts.situations} סוגי סיטואציה`
       : `שער חוק 4: נכשל — ${measurement.failures.length} כשלים:`);
     for (const f of measurement.failures) L.push(`  ✗ ${f}`);
   }

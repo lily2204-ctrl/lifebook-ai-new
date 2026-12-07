@@ -18,7 +18,11 @@ function goodStory() {
   const place = ['home', 'home', 'home', 'home', 'path', 'path', 'path', 'path', 'hill', 'hill', 'hill', 'hill'];
   const situation = ['quiet moment', 'discovery', 'obstacle', 'discovery', 'help', 'obstacle',
                      'discovery', 'help', 'climax', 'quiet moment', 'coming home', 'coming home'];
-  const chars = place.map((_, i) => (i >= 3 ? ['bear', 'fox'] : ['bear']));
+  // bear is the COMPANION — the child's own teddy, named in the customer's
+  // request. mum is a counted character who was there from page 0; the fox is
+  // the one met during the story. That shape is the owner's rule 2026-12-07,
+  // and the old fixture (teddy + fox, both counted) would now rightly fail.
+  const chars = place.map((_, i) => (i >= 3 ? ['bear', 'fox'] : ['bear', 'mom']));
   return {
     title: 'נועם והדובי שעף',
     subtitle: 'סיפור על רוח',
@@ -29,8 +33,9 @@ function goodStory() {
         { id: 'hill', name: 'the hill above the field', look: 'open sky, one bent tree' },
       ],
       cast: [
-        { id: 'bear', nameInStory: 'דובי', look: 'a small brown teddy bear with one ear sewn back on', role: 'the thing the hero is trying to keep' },
-        { id: 'fox',  nameInStory: 'שועל', look: 'a thin young fox with a white chest and a crooked tail', role: 'takes the bear, then helps get it back' },
+        { id: 'bear', nameInStory: 'דובי', look: 'a small brown teddy bear with one ear sewn back on', role: 'the thing the hero is trying to keep', companion: true },
+        { id: 'mom',  nameInStory: 'אמא',  look: 'a woman with a dark bob and round glasses', role: 'sends them out and sets the rule they break' },
+        { id: 'fox',  nameInStory: 'שועל', look: 'a thin young fox with a white chest and a crooked tail', role: 'takes the bear, then helps get it back', metInStory: true },
       ],
       plot: { goal: 'keep the bear safe', obstacle: 'the wind takes it onto the hill', twist: 'the fox was carrying it home, not stealing it', ending: 'the bear is back on the pillow, muddy' },
     },
@@ -61,8 +66,18 @@ const BREAKS = [
   ['רצף ארוך מדי',        s => { s.pages.forEach(p => { p.place = 'home'; }); s.scenePlan.places = s.scenePlan.places.slice(0, 1); }, 'רצף באותו מקום'],
   ['מקום שלא הוכרז',      s => { s.pages[2].place = 'attic'; }, 'מקום שלא הוכרז'],
   ['דמות שלא הוכרזה',     s => { s.pages[2].characters = ['dragon']; }, 'דמויות בעמוד שאינן ברשימת הדמויות'],
-  ['דמות אחת בלבד',       s => { s.scenePlan.cast.pop(); s.pages.forEach(p => { p.characters = ['bear']; }); }, 'דמויות משנה: 1'],
-  ['דמות שנייה מאוחרת',   s => { s.pages.forEach((p, i) => { p.characters = i >= 7 ? ['bear', 'fox'] : ['bear']; }); }, 'הדמות השנייה נכנסת בעמ׳ 8'.replace('׳', "'")],
+  ['דמות אחת בלבד',       s => { s.scenePlan.cast.pop(); s.pages.forEach(p => { p.characters = ['bear', 'mom']; }); }, 'דמויות משנה נספרות: 1'],
+  ['דמות שנייה מאוחרת',   s => { s.pages.forEach((p, i) => { p.characters = i >= 7 ? ['bear', 'mom', 'fox'] : ['bear']; }); }, 'הדמות השנייה נכנסת בעמ׳ 8'.replace('׳', "'")],
+  // The owner's complaint itself, as a gate case (2026-12-07): the teddy from
+  // her request plus mum is NOT two secondary characters. It is one, and a
+  // companion she already owned. Before this rule both test books passed here.
+  ['המלווה מהבקשה + אמא בלבד', s => {
+    s.scenePlan.cast = s.scenePlan.cast.filter(c => c.id !== 'fox');
+    s.pages.forEach(p => { p.characters = ['bear', 'mom']; });
+    s.pages.forEach(p => { p.text = 'נועם החזיק את דובי.'; });
+  }, 'דמויות משנה נספרות: 1'],
+  ['אין דמות שנפגשת בסיפור', s => { s.scenePlan.cast.find(c => c.id === 'fox').metInStory = false; },
+    'דמויות שהילד פוגש בתוך הסיפור: 0'],
   ['דמות ללא מראה',       s => { s.scenePlan.cast[1].look = ''; }, 'דמויות ללא מראה קבוע'],
   ['דמות ללא תפקיד',      s => { s.scenePlan.cast[0].role = ''; }, 'דמויות בלי תפקיד מוצהר'],
   ['דמות בטקסט ולא ברשימה', s => { s.pages[0].text = 'נועם ראה שועל בחלון.'; }, 'דמות בטקסט שלא הוכרזה'],
@@ -101,6 +116,11 @@ console.log('1. הספר התקין חייב לעבור — אחרת כל השא
   ok(m.blocking, 'ספר תקין', m.blocking
     ? `${m.counts.places} מקומות, רצף ${m.counts.worstRun}, ${m.counts.cast} דמויות, ${m.counts.situations} סיטואציות`
     : m.failures.join(' | '));
+  // The positive direction of the companion rule: three cast entries, of which
+  // one is a companion that must NOT be counted, and one of the two counted is
+  // met during the story.
+  ok(m.counts.cast === 2 && m.counts.companions === 1 && m.counts.met === 1,
+    'המלווה לא נספר', `נספרות=${m.counts.cast} מלווים=${m.counts.companions} נפגשות=${m.counts.met}`);
 }
 
 console.log('\n2. כל פגם חייב להיתפס, ובהודעה הנכונה');
@@ -153,10 +173,12 @@ console.log('\n5. המראה הקבוע של דמויות המשנה — ומס�
   // secondary child "gets it back from the cast look that law 4 splices in by
   // code". This is that sentence, under test.
   const s = goodStory();
-  s.scenePlan.cast[1] = {
+  // Targeted by id, not by index: the cast gained an entry when the companion
+  // rule landed, and an index here would silently test the wrong character.
+  s.scenePlan.cast[s.scenePlan.cast.findIndex(c => c.id === 'fox')] = {
     id: 'fox', nameInStory: 'שועל',
     look: 'an older boy with short dark curls and freckles across his nose, in a red coat',
-    role: 'finds the bear and keeps it dry',
+    role: 'finds the bear and keeps it dry', metInStory: true,
   };
   const line = castLookSentence(s, 5, protectAppearance);
   const composed = `Full-body shot of the young storybook hero reaching up. ${line}`;
