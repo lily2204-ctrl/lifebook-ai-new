@@ -2934,6 +2934,14 @@ async function runBookGeneration(bookId, opts = {}) {
                 generatedBook = preEdit; finalLaw3 = preEditLaw3; ladder = "reverted to the pre-edit text";
               }
 
+              // The label must say what actually happened. It is initialised to
+              // "edited text passed" and only the two rungs overwrite it, so a
+              // book that failed every rung was recorded as if the edited text
+              // had passed. Caught on book 5906df1a, whose saved record read
+              // "edited text passed" beside postEditVerdict FAIL — a record that
+              // contradicts itself is worse than no record.
+              if (!finalLaw3.blocking) ladder = "no rung passed — the book is blocked";
+
               // The three lines she approved saving, inside generated_book's
               // JSONB — no column, no migration (the same reasoning as
               // setGenerationStatus). They exist only for books written from
@@ -3474,7 +3482,12 @@ async function runBookGeneration(bookId, opts = {}) {
           failedPages: [],
           generationFailedAt: new Date().toISOString(),
         });
-        await alertOwnerBookFailed(bookId, book?.childName, [], `generation threw: ${err.message}`);
+        // `book` does not exist in this scope. `book?.childName` reads like it
+        // is guarded, but optional chaining does not protect an UNDECLARED
+        // identifier — it threw ReferenceError and the owner alert never fired.
+        // Proved on book 5906df1a: "could not even record the failure: book is
+        // not defined", on the one path whose whole job is to be loud.
+        await alertOwnerBookFailed(bookId, sofar?.childName, [], `generation threw: ${err.message}`);
       } catch (statusErr) {
         console.error(`generate-full [${bookId}]: could not even record the failure: ${statusErr.message}`);
       }
