@@ -11,6 +11,9 @@ import { Resend } from "resend";
 import bcrypt from "bcryptjs";
 import jwt    from "jsonwebtoken";
 import { scoreImagePrompts } from "./composition-gate.js";
+// Law 1.3 — the appearance filter. Imported for the same reason law 3 is: the
+// test imports this file, so the rule proved by the test is the rule that runs.
+import { stripAppearanceWords, findTruncation } from "./law1.js";
 // Law 3 (LIFEBOOK_SPEC.md §1ב). Imported, never re-typed: the owner chose this
 // configuration by reading real texts out of tools/writing-experiment.cjs, and
 // that harness imports this same file. A rule proved in an experiment and then
@@ -517,100 +520,34 @@ function sanitizeStoryPayload(obj = {}) {
   };
 }
 
-// ── Law 1.3 filter: appearance words must never reach an image instruction ───
-// LIFEBOOK_SPEC.md §1א: the child's appearance comes from the reference photo
-// and from nothing else. Words compete with the photo and drift the face. This
-// was measured in production, not theorised. Running this filter over the 60
-// imagePrompts of the five surviving books catches 4 of them, e.g. book 05c74aed
-// page 0 asking for "a cheerful toddler with curly dark hair" and page 3 for
-// "his round face", while the photograph had already decided both.
-//
-// Two things about this filter, on purpose:
-//  1. It runs on the FIRST attempt. softenPrompt() only ever ran after a safety
-//     refusal, so in the normal case nothing was filtered at all.
-//  2. It is blunt, and should stay blunt. It would rather delete a harmless
-//     phrase than wave one appearance word through. If a scene loses something
-//     it needed, the bug is in the prompt that produced the word, not here.
-//
-// It cannot tell a pointer from a description — "same hair as the reference
-// photo" is compliant and will still be stripped. That is the safe direction to
-// be wrong in: the edit call already has the photo, so the pointer is redundant.
-// Each pattern swallows the WHOLE noun phrase, determiner and the introducing
-// "with"/"having" included. Deleting only the adjective leaves an orphaned noun —
-// "his curly hair catching the light" became "his catching the light" — and
-// broken grammar is noise the image model still has to read.
-const DET = String.raw`(?:(?:with|having)\s+)?(?:his|her|their|its|the|a|an)?\s*`;
-const HAIR_ADJ  = "short|long|shoulder-length|chin-length|cropped|curly|wavy|straight|messy|tousled|neat|thick|fine|soft|shiny|dark|light|black|brown|blonde|blond|red|ginger|auburn|golden|chestnut|sandy";
-// Eyes need a COLOUR word to match. Measured reason: "The cat looks excited,
-// with big eyes and a playful posture" (book 1b0bf073 page 3) is scene detail
-// about an animal, and a size-only rule deleted it for no identity gain. The
-// cost of requiring colour is that a shape-only description of the child's eyes
-// slips through; that is rarer, and the photo still outvotes it in the edit call.
-const EYE_SIZE  = "big|bright|large|wide|round|sparkling|shining|gentle|soft|deep|almond-shaped";
-const EYE_COLOR = "blue|brown|green|hazel|grey|gray|amber|dark|light";
-const SKIN_ADJ  = "fair|pale|light|olive|tan|tanned|dark|deep|brown|ebony|warm|medium|golden";
-const FEATURE   = "face|facial features|features|hair|skin|skin tone|eyes|eye colour|eye color|appearance|look|looks";
-
-const APPEARANCE_PATTERNS = [
-  // hair
-  [new RegExp(String.raw`\b${DET}(?:(?:${HAIR_ADJ})[\s,]+(?:and\s+)?){1,4}hair\b`, "gi"), "hair"],
-  [new RegExp(String.raw`\b(?:curly|wavy|straight|dark|fair|light|red|black|brown|blonde|blond|golden)-haired\b`, "gi"), "hair"],
-  [/\b(?:blonde|blond|brunette|redhead|ginger-haired)\b/gi, "hair colour"],
-  [new RegExp(String.raw`\b${DET}(?:ponytails?|pigtails|braids|braided|plaits|bangs|fringe|afro|dreadlocks|ringlets|curls)\b`, "gi"), "hairstyle"],
-  // eyes
-  [new RegExp(String.raw`\b${DET}(?:(?:${EYE_SIZE})\s+){0,2}(?:(?:${EYE_COLOR})[\s,]+(?:and\s+)?){1,2}eyes\b`, "gi"), "eye colour"],
-  [/\b(?:blue|brown|green|hazel|grey|gray|dark|light)-eyed\b/gi, "eye colour"],
-  // skin
-  [new RegExp(String.raw`\b${DET}(?:${SKIN_ADJ})[- ]skinned\b`, "gi"), "skin tone"],
-  [new RegExp(String.raw`\b${DET}(?:${SKIN_ADJ})\s+(?:skin|complexion)\b`, "gi"), "skin tone"],
-  [new RegExp(String.raw`\b${DET}skin tone\b`, "gi"), "skin tone"],
-  [new RegExp(String.raw`\b${DET}freckl\w*`, "gi"), "identifying mark"],
-  [new RegExp(String.raw`\b${DET}dimple\w*`, "gi"), "identifying mark"],
-  // apparent age and build — law 1 keeps both at whatever the photo shows
-  [/\b(?:toddler|baby|infant|newborn|preschooler|teenager|teenage|teen|adolescent)\b/gi, "apparent age"],
-  [/\b(?:chubby|plump|skinny|slim|slender|petite|stocky)\b/gi, "build"],
-  // face shape
-  [new RegExp(String.raw`\b${DET}(?:round|oval|heart-shaped|chubby|soft|rounded)\s+face\b`, "gi"), "face shape"],
-  // Claims of consistency. These are descriptions wearing a promise: "the same
-  // face and hair as the previous page" tells the model to invent a face and
-  // keep it, when the reference photo has already decided. The trailing
-  // "as the previous page" / "in every scene" goes with it.
-  [new RegExp(String.raw`\b(?:with\s+)?the\s+same\s+(?:${FEATURE})(?:(?:,|\s+and)\s+(?:${FEATURE}))*(?:\s+as\s+(?:in\s+)?(?:the\s+)?(?:previous|first|other|earlier|every|all)\s+\w+|\s+in\s+(?:every|all)\s+\w+|\s+as\s+before|\s+throughout)?`, "gi"), "appearance claim"],
-  [new RegExp(String.raw`\b(?:with\s+)?same\s+(?:${FEATURE})(?:(?:,|\s+and)\s+(?:${FEATURE}))*(?:\s+as\s+(?:in\s+)?(?:the\s+)?(?:previous|first|other|earlier|every|all)\s+\w+|\s+in\s+(?:every|all)\s+\w+|\s+as\s+before|\s+throughout)?`, "gi"), "appearance claim"],
-];
-
-function stripAppearanceWords(text = "") {
-  let out = text;
-  const removed = [];
-  for (const [re, label] of APPEARANCE_PATTERNS) {
-    out = out.replace(re, (m) => { removed.push(`${label}:"${m.trim()}"`); return " "; });
-  }
-  if (removed.length) {
-    // Tidy what the deletions left behind: doubled spaces, orphaned commas, and
-    // the "with"/"and" that used to introduce the phrase that is now gone.
-    // Order matters — dropping the dangling conjunction can create a new pair of
-    // adjacent commas, so the collapse has to come after it, not before.
-    out = out
-      .replace(/\s+/g, " ")
-      .replace(/\b(?:with|having|and)\s*(?=[,.;:]|$)/gi, "")
-      .replace(/\s+(?=[,.;:!?])/g, "")
-      .replace(/,(\s*[,;])+/g, ",")
-      .replace(/([,;:])\s*(?=[.])/g, "")
-      .replace(/^[\s,;:]+/, "")
-      .replace(/[\s,;:]+$/, "")
-      .trim();
-  }
-  return { text: out, removed };
-}
-
+// ── Law 1.3 filter ───────────────────────────────────────────────────────────
+// Moved to law1.js on 2026-12-07, with the owner's scope fix (the filter is
+// about the CHILD, not about the mother) and the truncation fix. It lives in a
+// module so tools/dump-appearance-filter.mjs can IMPORT the live filter;
+// importing server.js would start a listening server, and the old way of
+// testing it — slicing the lines out with sed — tested a copy.
 function sanitizeImagePrompt(text = "", where = "") {
   const base = sanitizeBrandTerms(text)
     .replaceAll(/\blogo\b/gi,      "symbol")
     .replaceAll(/\bbrand\b/gi,     "design")
     .replaceAll(/\btrademark\b/gi, "graphic detail");
-  const { text: clean, removed } = stripAppearanceWords(base);
+  const { text: clean, removed, spared } = stripAppearanceWords(base);
   if (removed.length) {
     console.warn(`law 1.3 filter${where ? ` [${where}]` : ""}: stripped ${removed.length} appearance phrase(s) — ${removed.join(" | ")}`);
+  }
+  // Reported, not silent. A phrase this filter decided NOT to delete is a
+  // judgement it made about who the sentence is describing, and a wrong
+  // judgement here is a law 1.3 breach. It goes in the log either way.
+  if (spared.length) {
+    console.warn(`law 1.3 filter${where ? ` [${where}]` : ""}: kept ${spared.length} appearance phrase(s) for a non-hero — ${spared.join(" | ")}`);
+  }
+  // A truncation reaching an illustrator is the defect this fix exists to kill,
+  // so it is detected rather than trusted. Loud, and the page still goes out:
+  // the prompt is readable, and a hard stop here would fail books on a cleanup
+  // bug rather than on a law.
+  const broken = findTruncation(clean);
+  if (broken.length) {
+    console.error(`law 1.3 filter${where ? ` [${where}]` : ""}: TRUNCATION left behind — ${broken.join(" | ")} — in: ${clean}`);
   }
   return clean;
 }
