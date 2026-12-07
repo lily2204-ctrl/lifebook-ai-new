@@ -2397,7 +2397,7 @@ async function buildTemplateStoryPrompt(templateSlug, inputs, bookLanguage) {
   // What a template book still does NOT get is any check: the skeletons set
   // their own page structure in the DB, so the measured gates below run on the
   // wizard path only. A template book gets law 3 asked for, not enforced.
-  const writingRules = `${law3Rules(inputs.childAge || "", inputs.childGender || "", bookLanguage)}\n\n${langRule}`;
+  const writingRules = `${law3Rules(inputs.childAge || "", inputs.childGender || "", bookLanguage, inputs.childName || "")}\n\n${langRule}`;
 
   // The hands and outfit rules, shared verbatim with the wizard prompt rather
   // than copied, so the two modes cannot drift. Both earned their place here by
@@ -2552,6 +2552,14 @@ async function runBookGeneration(bookId, opts = {}) {
       // this book", which is the case for every template book.
       let law4 = null;
       let law4SinglePlace = false;
+      // Law 3's final verdict, declared out here on purpose. STEP 2's own catch
+      // (search "STEP 2 FAILED") replaces the story with an ENGLISH PLACEHOLDER
+      // book and carries on to illustrate it, so a `throw` raised inside the
+      // law-3 ladder would be swallowed there and turn a blocked book into
+      // twelve paid illustrations of "Page 1 of X's magical adventure". The
+      // ladder therefore records the reason here and the stop happens after
+      // that catch, before STEP 3.
+      let law3Blocked = null;
       console.log(`generate-full [${bookId}]: STEP 1 done — character reference ready ${elapsed()}`);
 
       // ── STEP 2: Generate story text ───────────────────────────────────────────
@@ -2606,7 +2614,7 @@ async function runBookGeneration(bookId, opts = {}) {
           // looked like its work was the tense rule all along. What finally
           // moved emotion labels to zero was not a better sentence but the
           // editor pass plus a blocking check.
-          const writingRules = law3Rules(childAge, childGender, bookLanguage);
+          const writingRules = law3Rules(childAge, childGender, bookLanguage, childName);
 
           // ── Law 4, wizard only ────────────────────────────────────────────
           // The standard in force. For ages 2-4 it is one of two candidate
@@ -2746,7 +2754,13 @@ async function runBookGeneration(bookId, opts = {}) {
           // ships: a short book outranks any language slip, and among equals the
           // one with fewer Latin words wins.
           let best = null, bestScore = Infinity;
+          // Kept for the record the owner approved on 2026-12-07: how many
+          // writing attempts this book actually cost. The loop variable dies
+          // with the loop, and "3 attempts" and "1 attempt" are a different
+          // book quality-wise even when both end in PASS.
+          let storyAttempts = 0;
           for (let attempt = 1; attempt <= MAX_STORY_ATTEMPTS; attempt++) {
+            storyAttempts = attempt;
             console.log(`generate-full [${bookId}]: STEP 2 attempt ${attempt}/${MAX_STORY_ATTEMPTS}`);
             setGenStage(bookId, "writing", attempt > 1 ? `attempt ${attempt}` : "");
             const completion = await callWriter(WRITER_MODEL, storyPrompt + pageSuffix, `story a${attempt}`, bookId);
@@ -2879,8 +2893,63 @@ async function runBookGeneration(bookId, opts = {}) {
                 }
               }
 
-              const finalLaw3 = measureLaw3(generatedBook, childName, childGender, childAge);
-              console.log(`generate-full [${bookId}]: GATE law 3 after editing — ${finalLaw3.blocking ? "PASS" : "FAIL"}${finalLaw3.blocking ? "" : ` — ${finalLaw3.failures.join("; ")}`}`);
+              // ── The post-editor ladder — owner ruling 2026-12-07 ────────────
+              // Until today this gate PRINTED its verdict and shipped the book
+              // either way: "ספר לא יוצא ללקוח אם הוא נכשל בחוק 3 בלי שאף אחד
+              // יודע". Three rungs, cheapest first:
+              //   1. one extra editor round (≈1 writer call, ~40-90 s);
+              //   2. fall back to the pre-edit text — FREE, already in memory —
+              //      but only if that text itself passes;
+              //   3. neither passes → loud failure, no illustrations paid for.
+              // Rung 1 adopts its result ONLY if it passes. Two failing texts
+              // are not ranked by failure count: a count is not a quality, and
+              // picking "the less bad" is how a failing book ships.
+              const verdictOf = m => m.blocking ? "PASS" : `FAIL — ${m.failures.join("; ")}`;
+              const preEditLaw3 = measureLaw3(preEdit, childName, childGender, childAge);
+              let finalLaw3 = measureLaw3(generatedBook, childName, childGender, childAge);
+              let ladder = "edited text passed";
+              console.log(`generate-full [${bookId}]: GATE law 3 after editing — ${verdictOf(finalLaw3)}`);
+
+              if (!finalLaw3.blocking) {
+                console.warn(`generate-full [${bookId}]: ⚠️ law 3 ladder rung 1 — one extra editor round`);
+                setGenStage(bookId, "editing", "law 3 extra round");
+                const again = await callWriterJson(
+                  EDITOR_MODEL,
+                  buildEditorPrompt({ story: generatedBook, childName, childAge, childGender, bookLanguage }),
+                  "editor2", bookId);
+                if (Array.isArray(again.pages) && again.pages.length === generatedBook.pages.length) {
+                  const retry = mergeEditedText(generatedBook, again);
+                  const retryLaw3 = measureLaw3(retry, childName, childGender, childAge);
+                  console.log(`generate-full [${bookId}]: law 3 after the extra round — ${verdictOf(retryLaw3)}`);
+                  if (retryLaw3.blocking) {
+                    generatedBook = retry; finalLaw3 = retryLaw3; ladder = "extra editor round";
+                  }
+                } else {
+                  console.warn(`generate-full [${bookId}]: ⚠️ law 3 ladder rung 1 returned ${again?.pages?.length ?? 0} pages — discarded`);
+                }
+              }
+
+              if (!finalLaw3.blocking && preEditLaw3.blocking) {
+                console.warn(`generate-full [${bookId}]: ⚠️ law 3 ladder rung 2 — reverting to the PRE-EDIT text, which passes. The editor's polish is lost; a failing book is worse.`);
+                generatedBook = preEdit; finalLaw3 = preEditLaw3; ladder = "reverted to the pre-edit text";
+              }
+
+              // The three lines she approved saving, inside generated_book's
+              // JSONB — no column, no migration (the same reasoning as
+              // setGenerationStatus). They exist only for books written from
+              // now on; an older book has no record and must not be read as
+              // "passed".
+              generatedBook = {
+                ...generatedBook,
+                law3Record: {
+                  storyAttempts,
+                  preEditVerdict:  verdictOf(preEditLaw3),
+                  postEditVerdict: verdictOf(finalLaw3),
+                  ladder,
+                  at: new Date().toISOString(),
+                },
+              };
+              console.log(`generate-full [${bookId}]: law 3 record — attempts=${storyAttempts} · pre-edit ${verdictOf(preEditLaw3)} · shipped ${verdictOf(finalLaw3)} · ${ladder}`);
               console.log(formatMeasurement(finalLaw3, `book ${bookId}`));
 
               // Law 4 re-measured after the editor, and reported rather than
@@ -2899,6 +2968,34 @@ async function runBookGeneration(bookId, opts = {}) {
               // Losing the polish is a quality regression; losing the book is a
               // failed order. So this catch keeps the unedited story.
               console.error(`generate-full [${bookId}]: ⚠️ STEP 2b editing FAILED — ${editErr.message} — shipping the unedited story`);
+            }
+
+            // Rung 3, and the reason it sits OUTSIDE the catch above: that catch
+            // exists to ship an unedited story rather than lose a book, so a
+            // throw inside it would be swallowed and the gate would go quiet
+            // again. This is the last word on the text — it measures what is
+            // actually about to be illustrated, whatever path got us here,
+            // including the path where the editor call itself threw.
+            //
+            // "Loud" is already built: the outer catch records
+            // generationStatus=failed, alerts the owner and returns before
+            // STEP 3, so not one illustration is paid for.
+            const shipping = measureLaw3(generatedBook, childName, childGender, childAge);
+            if (!generatedBook.law3Record) {
+              generatedBook = {
+                ...generatedBook,
+                law3Record: {
+                  storyAttempts,
+                  preEditVerdict:  "not measured — the editing step threw before the ladder",
+                  postEditVerdict: shipping.blocking ? "PASS" : `FAIL — ${shipping.failures.join("; ")}`,
+                  ladder: "editing threw; unedited story measured",
+                  at: new Date().toISOString(),
+                },
+              };
+            }
+            if (!shipping.blocking) {
+              console.error(formatMeasurement(shipping, `book ${bookId} — נכשל בחוק 3`));
+              law3Blocked = `${shipping.failures.length} failure(s): ${shipping.failures.join("; ")}`;
             }
           } else if (!isHebrewBook) {
             console.warn(`generate-full [${bookId}]: STEP 2b skipped — language=${bookLanguage}. Law 3 was asked for in the prompt but NOT measured: law3.js reads Hebrew only. See LIFEBOOK_SPEC.md §1ב.`);
@@ -2945,6 +3042,14 @@ async function runBookGeneration(bookId, opts = {}) {
           };
           await updateBookField(bookId, { generatedBook: fallbackBook });
         }
+      }
+
+      // The stop, placed here and not inside the ladder — see `law3Blocked`.
+      // The text and its record are already saved, so the failing story can be
+      // read; what does not happen is a single illustration call. The outer
+      // catch turns this into generationStatus=failed plus the owner alert.
+      if (law3Blocked) {
+        throw new Error(`law 3 BLOCKING failure after the full ladder (extra editor round + pre-edit fallback) — ${law3Blocked}`);
       }
 
       // ── STEP 3+4a: Cover + first 2 page images IN PARALLEL ──────────────────

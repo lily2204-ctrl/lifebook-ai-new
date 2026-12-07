@@ -32,6 +32,7 @@
  *   node --env-file=.env tools/law4-testbooks.cjs cover <bookId>    # exactly ONE illustration
  *   node --env-file=.env tools/law4-testbooks.cjs rest <bookId>     # the remaining twelve
  *   node --env-file=.env tools/law4-testbooks.cjs show <bookId>     # re-print the plan, free
+ *   node --env-file=.env tools/law4-testbooks.cjs text <bookId>     # the story itself, free
  */
 
 const fs   = require('fs');
@@ -261,6 +262,33 @@ async function show(bookId, variant) {
   printPlan({ ...r.json.book, bookId }, variant);
 }
 
+// Free: the story itself, as the owner reads it — title, subtitle, twelve pages,
+// and the law-3 record of how it got there. The scene plan answers "is the book
+// built right"; this answers "is it a good story", and only her eye does that.
+async function storyText(bookId) {
+  const r = await api('GET', `/api/books/${bookId}`);
+  const s = r.json.book?.generatedBook;
+  if (!s?.pages?.length) { console.log('אין סיפור על הספר הזה'); return; }
+  const L = [`כותרת: ${s.title}`, `כותרת משנה: ${s.subtitle}`, ''];
+  s.pages.forEach((p, i) => L.push(`עמוד ${i} (${String(p.text || '').trim().split(/\s+/).length} מילים)`, String(p.text || '').trim(), ''));
+  if (s.law3Record) {
+    L.push('— רשומת חוק 3 —',
+      `ניסיונות כתיבה: ${s.law3Record.storyAttempts}`,
+      `פסק לפני עריכה: ${s.law3Record.preEditVerdict}`,
+      `פסק אחרי עריכה: ${s.law3Record.postEditVerdict}`,
+      `מה נבחר: ${s.law3Record.ladder}`);
+  } else {
+    // An older book has no record, and that must not read as "passed".
+    L.push('— אין רשומת חוק 3 על הספר הזה. הוא נכתב לפני שהרשומה נוספה, ולכן אין לו פסק שמור. —');
+  }
+  const text = L.join('\n');
+  console.log('\n' + text);
+  fs.mkdirSync(OUT, { recursive: true });
+  const file = path.join(OUT, `story-${bookId.substring(0, 8)}.txt`);
+  fs.writeFileSync(file, text + '\n', 'utf8');
+  console.log(`\nנשמר: ${file}`);
+}
+
 // Free, and nothing is called: write the live writer prompt to a file so the
 // law-4 block can be READ before any money is spent on a story that uses it.
 async function dryrun() {
@@ -306,8 +334,9 @@ async function dryrun() {
     case 'cover':  await cover(a, variantOf(a)); break;
     case 'rest':   await rest(a, variantOf(a)); break;
     case 'show':   await show(a, variantOf(a)); break;
+    case 'text':   await storyText(a); break;
     default:
-      console.log('dryrun | plan [narrow|wide] | replan <bookId> | cover <bookId> | rest <bookId> | show <bookId>');
+      console.log('dryrun | plan [narrow|wide] | replan <bookId> | cover <bookId> | rest <bookId> | show <bookId> | text <bookId>');
       process.exit(1);
   }
 })().catch(e => { console.error(`\n${e.message}`); process.exit(1); });

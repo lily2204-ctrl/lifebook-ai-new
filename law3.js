@@ -463,6 +463,78 @@ function splitSentences(text) {
     .filter(s => s.length > 1);
 }
 
+// ── requirement 12: a pronoun must not reach across another character ───────
+// Owner ruling 2026-12-07, with the failing line quoted from arm א of the law-4
+// test books: "אמא פתחה את הסל. הוא שם בפנים את המלפפון" — forbidden. When
+// another character acted in the previous sentence, the next sentence returns to
+// the child's NAME.
+//
+// Note what this rule is NOT about: grammatical ambiguity. In that very line
+// אמא is feminine and הוא is masculine, so no Hebrew speaker could mis-assign
+// it. The rule is about a three-year-old listener, who has to carry a subject
+// across a full stop and past somebody else to get there. That makes it CHEAPER
+// to check than ambiguity, not dearer: gender never enters it.
+//
+// Why this can block, when so much else here cannot. It reads prose, but it
+// reads it the one safe way this project has established: an exact search for a
+// name the WRITER ITSELF DECLARED in the law-4 cast. It does not parse, infer a
+// subject, or guess who is present. Three conditions, all of them patterns:
+//   1. the sentence's first word is a bare הוא / היא;
+//   2. the sentence before it contains a declared character's nameInStory;
+//   3. and that sentence does NOT contain the child's name.
+// Condition 3 is what keeps "נועם לקח את הדובי. הוא שם אותו בסל" legal — the
+// child is right there in the same sentence, so the pronoun reaches back to a
+// name and not across one.
+//
+// Honest shape of the errors it can make:
+//  · MISSES a sentence whose subject is another character introduced only by a
+//    pronoun ("היא פתחה את הסל. הוא שם..."), because no declared name appears.
+//  · MISSES a pronoun in a non-initial position; only subject position is read.
+//  · Can FLAG "הוא ראה את אמא. הוא חייך", where both pronouns are the child.
+//    That chain is the thing the rule exists to stop, so it is reported as a
+//    find rather than excused — but it is the one case where a human could
+//    reasonably disagree, and it is named here so nobody has to rediscover it.
+// A miss is a book that passes and should not have; it costs the owner's eye.
+// Over-blocking costs a rewrite on a correct book, which is why condition 3
+// exists and why the rule stays in subject position only.
+//
+// Without a declared cast — a template book, or any story written before law 4 —
+// the check CANNOT RUN. It then reports that it did not run, and blocks nothing.
+// Silence and "passed" must never look the same.
+const LEADING_PRONOUN = /^(?:הוא|היא)(?![א-ת])/;
+
+function measurePronounClarity(pages, childName, cast) {
+  const child = String(childName || '').trim();
+  // The child is never a legitimate cast entry (law 4 fails the book for it),
+  // but if a writer sneaks one in, dropping it here keeps this check from
+  // treating the hero as "another character".
+  const names = (cast || [])
+    .map(c => String(c?.nameInStory || '').trim())
+    .filter(n => n.length > 1 && n !== child);
+  if (!names.length || !child) {
+    return { ran: false, hits: [], tested: 0, names };
+  }
+  const hits = [];
+  let tested = 0;
+  pages.forEach((p, i) => {
+    const sentences = splitSentences(p.text);
+    for (let k = 1; k < sentences.length; k++) {
+      const cur = sentences[k];
+      if (!LEADING_PRONOUN.test(cur)) continue;
+      tested++;
+      const prev = sentences[k - 1];
+      const others = names.filter(n => prev.includes(n));
+      if (!others.length) continue;
+      if (prev.includes(child)) continue;
+      hits.push({
+        i, pronoun: cur.match(LEADING_PRONOUN)[0], other: others.join(', '),
+        prev, cur,
+      });
+    }
+  });
+  return { ran: true, hits, tested, names };
+}
+
 function measureAgeLanguage(pages, age) {
   const lim = sentenceLimits(age);
   const sentences = pages.flatMap((p, i) => splitSentences(p.text).map(s => ({ i, s, w: s.split(/\s+/).length })));
@@ -606,6 +678,10 @@ function law3Failures(m) {
   // two they are about ("כותרת" / "כותרת משנה"), and prefixing produced
   // "כותרת: כותרת: 9 מילים" in the 2026-12-03 calibration.
   if (!m.title.pass)                       f.push(m.title.reasons.join('; '));
+  // Requirement 12. Blocks only on a hit; "could not run" is reported in
+  // formatMeasurement and never counted as a pass or as a failure.
+  if (m.pronounClarity.hits.length)        f.push(`כינוי שמגיע מעבר לדמות אחרת: ${
+    m.pronounClarity.hits.map(h => `עמ' ${h.i} "${h.prev} | ${h.cur}" ("${h.other}" במשפט הקודם, ואחריו "${h.pronoun}")`).join('; ')}`);
   return f;
 }
 
@@ -627,10 +703,15 @@ function measure(story, childName, childGender, childAge) {
   const ageLang = measureAgeLanguage(pages, childAge);
   const title = measureTitle(story.title, story.subtitle, childAge);
   const sounds = findSoundWords(pages, childName);
+  // The cast comes from the story's own law-4 declaration. Read here rather
+  // than passed in, so every existing caller of measure() gets the check
+  // without a signature change — and so a story without a scenePlan reports
+  // "could not run" instead of throwing.
+  const pronounClarity = measurePronounClarity(pages, childName, story?.scenePlan?.cast);
   const m = {
     pages: pages.length,
     emotion, narrator, present, ambiguousTense, rep, framing, overlap, gender, pronouns,
-    wordCounts, range: [lo, hi], outOfRange, ageLang, title, sounds,
+    wordCounts, range: [lo, hi], outOfRange, ageLang, title, sounds, pronounClarity,
   };
   // The blocking verdict, and the reasons behind it, from one list — see
   // law3Failures above.
@@ -677,6 +758,15 @@ function formatMeasurement(m, label) {
   L.push(`  מילות צליל לא מוכרות: ${m.sounds.length}` +
           (m.sounds.length ? ` — ${m.sounds.map(s => `עמ' ${s.i}: "${s.w}" (${s.why})`).join(' | ')}` : '') +
           `\n      זיהוי לפי צורה, לא לפי מילון — "מילה בודדת כמשפט" תופסת גם שורת דיבור קצרה תקינה. לא חוסמת, עוברת לעורכת.`);
+  L.push(`  בהירות כינויים: ${m.pronounClarity.ran
+    ? `${m.pronounClarity.hits.length} מתוך ${m.pronounClarity.tested} משפטים שנפתחים ב"הוא/היא"` +
+      (m.pronounClarity.hits.length
+        ? `\n      ${m.pronounClarity.hits.map(h => `עמ' ${h.i}: "${h.prev} | ${h.cur}" — "${h.other}" במשפט הקודם`).join('\n      ')}`
+        : '') +
+      `\n      חוסמת. נבדקת מול השמות שהכותב הצהיר ברשימת הדמויות (${m.pronounClarity.names.join(', ')}),` +
+      ` ורק בפתח משפט. מחמיצה כינוי באמצע משפט ודמות שהוצגה בכינוי בלבד.`
+    : `לא רצה — אין רשימת דמויות מוצהרת בסיפור הזה (ספר תבנית, או סיפור שנכתב לפני חוק 4).` +
+      `\n      "לא רצה" אינו "עבר": הבדיקה הזאת לא אמרה דבר על הספר הזה.`}`);
   L.push(`  פסילה אוטומטית: ${m.blocking ? 'עובר' : 'נפסל'}`);
   return L.join('\n');
 }
@@ -722,7 +812,12 @@ function sentenceLimits(age) {
 // switches a rule on or off. The examples stay Hebrew and are labelled as
 // examples: they are the real sentences the owner read and rejected, and
 // inventing untested English equivalents would be a worse lie than labelling.
-function law3Rules(childAge, childGender, bookLanguage = 'he') {
+// `childName` is the fourth parameter and not the first on purpose: three
+// callers already pass the first three positionally. It is only used inside the
+// rule-14 example, and when it is missing the example falls back to a labelled
+// placeholder rather than printing an empty gap — a prompt that reads
+// "אמא פתחה את הסל.  שם בפנים" teaches the model nothing.
+function law3Rules(childAge, childGender, bookLanguage = 'he', childName = '') {
   const [lo, hi] = wordRange(childAge);
   // The two paths spell gender differently and always have: the wizard stores
   // בת/בן, the template inputs store ילדה/ילד (see vals.genderNote in
@@ -733,6 +828,7 @@ function law3Rules(childAge, childGender, bookLanguage = 'he') {
   const isGirl = /^(בת|ילדה|girl|female|נקבה)$/i.test(String(childGender || '').trim());
   const g = isGirl ? 'נקבה (בת)' : 'זכר (בן)';
   const lang = String(bookLanguage || 'he') === 'en' ? 'אנגלית' : 'עברית';
+  const nm = String(childName || '').trim() || '[שם הילד/ה]';
   return `חוק 3 — איכות כתיבה. חל על הסיפור בכל שפה שבה הוא נכתב (כאן: ${lang}). כל סעיף הוא כשל בפני עצמו:
 1. בלי שגיאות כתיב ותחביר. קרא כל משפט שוב לפני שאתה מחזיר אותו.
 2. בלי תוויות רגש. אסור "הרגיש", "בשמחה", "בהתרגשות", "בהתלהבות", "בסקרנות", "מאושר", "נהנה", "נרגש", "שאג בהתרגשות" וכל צורה דומה. הרגש עולה מפעולה, מהגוף ומהדיבור — "נשמה עמוק", "הצמידה את ידיה לחזה", "אל תפחד, אני פה". לכתוב שילד שמח זה לספר; להראות מה הוא עשה זה לכתוב.
@@ -748,7 +844,10 @@ function law3Rules(childAge, childGender, bookLanguage = 'he') {
     הכלל: כל מילה שילד/ה בגיל ${childAge} לא היה/הייתה אומר/ת בעצמו/ה — אסורה, בכל שפה. דוגמאות אמיתיות מספר שנפסל (בעברית): "רידדה", "קרצה", "חותכן", "השחימו", "הזהיבו", "גבעולים", "התרופפה", "ניתר", "חרטום". במקומן: "לחצה את הבצק", "חתכה", "צורה לעוגיות", "נעשו חומות", "עשב", "השתחרר", "קפץ", "אף".
 11. כותרת וכותרת משנה: קצרות וחמות, כמו של ספר ילדים אמיתי, **עד 5 מילים כל אחת**. בלי נקודה אמצעית, בלי פסיקים, בלי רשימה ("עפיפון, כוכבים ועוגיות" — פסול), בלי מספרים. ברוח של "איתן והשועל הזהוב". שתיהן עומדות גם בכלל הגיל, ושתיהן בשפת הסיפור.
 12. בלי שום דבר שמרגיש "נכתב על ידי מכונה": לא כותרת-רשימה, לא סגירת מעגל מושלמת בכל עמוד, ולא ספירת מספרים שחוזרת לאורך הסיפור.
-13. מילות צליל — רק כאלה שכל ילד **בשפת הסיפור** מכיר. בעברית: "בום", "טיק-טק", "נם-נם", "הופ". **אסורה מילת צליל שמושאלת משפה אחרת** — בספר עברי אסור "קראק", "קראנץ'", "ווש", "בנג", שהן אנגלית באותיות עבריות. אם אין בשפת הסיפור צליל מוכר לאירוע — לתאר אותו במילים: "העוגייה נשברה לשניים", לא "קראק".`;
+13. מילות צליל — רק כאלה שכל ילד **בשפת הסיפור** מכיר. בעברית: "בום", "טיק-טק", "נם-נם", "הופ". **אסורה מילת צליל שמושאלת משפה אחרת** — בספר עברי אסור "קראק", "קראנץ'", "ווש", "בנג", שהן אנגלית באותיות עבריות. אם אין בשפת הסיפור צליל מוכר לאירוע — לתאר אותו במילים: "העוגייה נשברה לשניים", לא "קראק".
+14. כינוי ברור. **אם במשפט הקודם פעלה דמות אחרת — המשפט הבא חוזר לשם הילד/ה, לא ל"הוא"/"היא".** דוגמה אמיתית שנפסלה: "אמא פתחה את הסל. הוא שם בפנים את המלפפון." — אסור. כך כן: "אמא פתחה את הסל. ${nm} שם בפנים את המלפפון." זה מצמצם את סעיף 3: "הוא"/"היא" בפתח משפט מותרים רק כשהילד/ה עצמו/ה פעל/ה במשפט שלפניו. הסעיף הזה נבדק אוטומטית ופוסל.
+15. היגיון ברור לגיל. כל פעולה מובנת מהטקסט עצמו — מי עשה, במה, ולמה. הקורא לא צריך להשלים בעצמו. דוגמה אמיתית שנפסלה: "רגל אחת נכנסה למים. אמא פתחה את הסל. הוא הוציא את הרגל מהמים ושם את הדובי בסל." — של מי הרגל, ולמה הדובי נכנס לסל. כך כן: לכתוב שהרגל היא של הילד/ה, ולכתוב שהדובי נכנס לסל כדי שלא יירטב.
+16. ביטחון. ${Number(childAge) >= 5 ? `הילד/ה בגיל ${childAge} יכול/ה להיות לבד בסצנה, אבל לא במצב מסוכן בלי מבוגר.` : `הילד/ה בגיל ${childAge} — **בכל סצנה מחוץ לבית מבוגר נמצא בקרבת מקום**, ורואים אותו בטקסט או בתמונה. דוגמה אמיתית שנפסלה: ילד בן 3 יוצא לבד מהחצר אל שביל, פוגש כלב זר ונכנס בין שיחים — ארבעה עמודים בלי מבוגר. כך כן: אמא הולכת איתו, או נמצאת בפתח ורואים אותה.`}`;
 }
 
 // The one-shot sample, wrapped in the sentence that frames it, so every writer
@@ -782,7 +881,7 @@ function buildEditorPrompt({ story, childName, childAge, childGender, bookLangua
   const lang = String(bookLanguage || 'he') === 'en' ? 'אנגלית' : 'עברית';
   return `את עורכת לשון של ספרי ילדים. קיבלת סיפור מוכן. **הסיפור כתוב ב${lang} — זו השפה שאת עורכת בה, ואת מחזירה אותו באותה שפה.**
 
-${law3Rules(childAge, childGender, bookLanguage)}
+${law3Rules(childAge, childGender, bookLanguage, childName)}
 
 התפקיד שלך: לתקן את הטקסט כך שיעמוד בחוק 3 — **בלי לשנות את העלילה**. אותם אירועים, אותו סדר, אותן דמויות, אותו סוף. את מתקנת ניסוח, תחביר, כתיב, תוויות רגש, חזרתיות, קריאות מספר, זמן, אורך והתאמת מין.
 
@@ -851,6 +950,7 @@ export {
   measure, law3Failures, mergeEditedText, formatMeasurement, measureAgeLanguage, measureTitle, measureGender,
   measureFraming, measureRepetition, findEmotionLabels, findNarratorCalls,
   findPresentTense, findAmbiguousTense, findSoundWords, worstSceneOverlap,
+  measurePronounClarity,
   diffWords, splitSentences,
   // thresholds
   wordRange, sentenceLimits, ageLanguageRule, HARD_LEVELS,

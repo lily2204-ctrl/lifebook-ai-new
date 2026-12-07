@@ -49,7 +49,7 @@ const printMeasurement = (m, label) => console.log(formatMeasurement(m, label));
 function buildStoryPrompt({ childName, childAge, childGender, storyIdea, withSample }) {
   return `אתה סופר ספרי ילדים מצוין בעברית.
 
-${law3Rules(childAge, childGender)}
+${law3Rules(childAge, childGender, 'he', childName)}
 
 שם הילד/ה: ${childName}
 גיל: ${childAge}
