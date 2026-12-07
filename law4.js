@@ -101,7 +101,7 @@ ${jsonRules(s)}`;
 }
 
 function castAndPlotRules() {
-  return `- ${CAST_MIN} or ${CAST_MAX} secondary characters, and the SECOND of them appears no later than page ${SECOND_CAST_BY_PAGE}. Vary them: do not write two children the same age, or two grandmothers. An animal, a grown-up, an older child, a much younger child — different ages, different sizes, different kinds.
+  return `- ${CAST_MIN} or ${CAST_MAX} secondary characters — BESIDES the hero, who is never one of them and is never listed in the cast. The hero is in every scene by definition; the cast list is only for the others. The SECOND of them appears no later than page ${SECOND_CAST_BY_PAGE}. Vary them: do not write two children the same age, or two grandmothers. An animal, a grown-up, an older child, a much younger child — different ages, different sizes, different kinds.
 - Every secondary character has a JOB IN THE PLOT: she helps, she gets in the way, or she changes something. A character who is only there to be sweet does not belong in the book.
 - Use at least ${MIN_SITUATIONS} of these six kinds of page, and label each page with the one it is: ${Object.keys(SITUATIONS).join(", ")}.
 - The plot needs a GOAL the hero wants, a REAL OBSTACLE that genuinely stands in the way (not a worry, not a feeling — something that is actually in the road), at least one TWIST where things turn out other than expected, and an ENDING that closes what the opening opened.
@@ -114,15 +114,17 @@ function jsonRules(s) {
   "scenePlan": {
     "places": [ { "id": "short-slug", "name": "the kitchen", "look": "what the illustrator must draw there, one sentence" } ],
     "cast":   [ { "id": "short-slug", "nameInStory": "exactly as the name is written in the story text, in the story's own language", "look": "the fixed appearance the illustrator draws every single time, one sentence, never the hero's face", "role": "what this character does to the plot" } ],
+    NOTE on "cast": secondary characters ONLY. Never an entry for the hero — not under "hero", not under the hero's own name, not even to say the photograph is the reference. The hero's appearance comes from the photograph and from nowhere else, and an entry here would put words about the hero into the illustration instruction, which is forbidden. Same for a page's "characters" list: it names the OTHERS present on that page, never the hero.
     "plot":   { "goal": "", "obstacle": "", "twist": "", "ending": "" }
   }
   and on every page:
     "place": "the id of one declared place",
     "sceneChange": "what is different here from the previous page in this same place — a corner, an object, something that changed",
     "situation": "one of: ${Object.keys(SITUATIONS).join(" | ")}",
-    "characters": [ "cast ids present on this page" ],
+    "characters": [ "cast ids of the SECONDARY characters present on this page — never the hero" ],
     "wow": true on the single wow page and false everywhere else,
     "humour": true on the one humour page, "warmth": true on the one warmth page.
+- EXACTLY ${CAST_MIN} or ${CAST_MAX} entries in "cast". Count them before you respond, and do not count the hero — the hero is not in the list.
 - ${s.singlePlace ? "There is one place, so every page points at it." : `At least ${s.minPlaces} entries in "places", and no more than ${s.maxConsecutive} consecutive pages may share a "place".`}`;
 }
 
@@ -178,8 +180,38 @@ export function parsePagePlan(p) {
 // the law 1.3 filter must not touch them. Protection is structural rather than
 // grammatical for exactly the reason law1.js records — the filter was caught
 // deleting the mother's hair because it could not tell whose hair it was.
-export function castLookSentence(story, pageIndex, protect = (s) => s) {
-  const cast = story?.scenePlan?.cast || [];
+// The hero is NOT a member of the cast, and that is enforced in code rather
+// than trusted to the prompt. Measured on the first law-4 test book
+// (2026-12-07, book 411e67a3): the writer put an entry with id "hero" at the
+// head of the cast on all three attempts, and it did two separate kinds of
+// damage.
+//  1. It inflated the count — three secondary characters were reported as four,
+//     and the gate blocked a book that actually obeyed the rule.
+//  2. Far worse: a cast entry's `look` is the one text this engine splices into
+//     the prompt PROTECTED, where the law 1.3 filter is structurally forbidden
+//     to touch it. A hero entry there is a hole straight through law 1.3 — an
+//     appearance sentence for the child that nothing can strip. In this book
+//     the look happened to be a photo pointer ("Use the supplied visual
+//     reference without adding any written appearance details"), which is
+//     harmless; one sentence of hair colour instead and the child drifts, with
+//     the filter watching and permitted to do nothing.
+// So: blocked in measureLaw4, and dropped here as well, because the splice must
+// be safe even in a book that shipped with failures.
+//
+// Deliberately NOT in the certain set: "boy", "girl". A secondary character can
+// legitimately be an older boy, and a gate blocks only on certainty.
+const HERO_IDS = /^(?:hero|the-hero|child|the-child|protagonist|main-character)$/i;
+export function isHeroEntry(entry = {}, childName = "") {
+  const id = String(entry?.id || "").trim().replace(/[\s_]+/g, "-");
+  const name = String(entry?.nameInStory || "").trim();
+  const child = String(childName || "").trim();
+  if (HERO_IDS.test(id)) return true;
+  if (child && (name === child || id.toLowerCase() === child.toLowerCase())) return true;
+  return false;
+}
+
+export function castLookSentence(story, pageIndex, protect = (s) => s, childName = "") {
+  const cast = (story?.scenePlan?.cast || []).filter(c => !isHeroEntry(c, childName));
   const page = story?.pages?.[pageIndex];
   const ids = page?.characters || [];
   const present = ids.map(id => cast.find(c => c.id === id)).filter(c => c && c.look);
@@ -193,7 +225,7 @@ export function castLookSentence(story, pageIndex, protect = (s) => s) {
 // ── the measurement ─────────────────────────────────────────────────────────
 // failures  — counts. These block an attempt.
 // judgement — for the owner's eye. These never block.
-export function measureLaw4(story, { childAge, standard, singlePlaceRequested = false } = {}) {
+export function measureLaw4(story, { childAge, childName = "", standard, singlePlaceRequested = false } = {}) {
   const s = standard || law4Standard(childAge);
   const pages = story?.pages || [];
   const plan = story?.scenePlan || { places: [], cast: [], plot: {} };
@@ -248,12 +280,23 @@ export function measureLaw4(story, { childAge, standard, singlePlaceRequested = 
     }
   }
 
-  // 4. the cast.
-  if (plan.cast.length < CAST_MIN || plan.cast.length > CAST_MAX) {
-    failures.push(`דמויות משנה: ${plan.cast.length} (נדרש ${CAST_MIN}–${CAST_MAX})`);
+  // 4. the cast. The hero is reported as its own failure rather than folded
+  // into the count, so the log says which of the two things went wrong.
+  const heroEntries = plan.cast.filter(c => isHeroEntry(c, childName));
+  const secondary   = plan.cast.filter(c => !isHeroEntry(c, childName));
+  if (heroEntries.length) {
+    failures.push(`הגיבור הוכרז ברשימת הדמויות: ${heroEntries.map(c => `"${c.id}"`).join(", ")} — הרשימה היא לדמויות משנה בלבד, והמראה שבה מודבק לפרומפט מוגן מפני מסנן חוק 1.3`);
   }
+  if (secondary.length < CAST_MIN || secondary.length > CAST_MAX) {
+    failures.push(`דמויות משנה: ${secondary.length} (נדרש ${CAST_MIN}–${CAST_MAX})`);
+  }
+  // Secondary characters only. The hero is on every page by definition, so
+  // counting it here would make "the second character" mean the first real one.
+  const secondaryIds = new Set(secondary.map(c => c.id));
   const firstPageOf = new Map();
-  pages.forEach((p, i) => (p.characters || []).forEach(id => { if (!firstPageOf.has(id)) firstPageOf.set(id, i); }));
+  pages.forEach((p, i) => (p.characters || []).forEach(id => {
+    if (secondaryIds.has(id) && !firstPageOf.has(id)) firstPageOf.set(id, i);
+  }));
   const entries = [...firstPageOf.entries()].sort((a, b) => a[1] - b[1]);
   if (entries.length >= 2) {
     const secondHumanPage = entries[1][1] + 1;
@@ -261,9 +304,9 @@ export function measureLaw4(story, { childAge, standard, singlePlaceRequested = 
       failures.push(`הדמות השנייה נכנסת בעמ' ${secondHumanPage} (נדרש עד עמ' ${SECOND_CAST_BY_PAGE})`);
     }
   }
-  const never = plan.cast.filter(c => !firstPageOf.has(c.id)).map(c => c.id);
+  const never = secondary.filter(c => !firstPageOf.has(c.id)).map(c => c.id);
   if (never.length) failures.push(`דמויות שהוכרזו ולא מופיעות באף עמוד: ${never.join(", ")}`);
-  const noLook = plan.cast.filter(c => !c.look).map(c => c.id);
+  const noLook = secondary.filter(c => !c.look).map(c => c.id);
   if (noLook.length) failures.push(`דמויות ללא מראה קבוע: ${noLook.join(", ")} — בלעדיו הקוד לא יכול להדביק להן מראה זהה בכל עמוד`);
 
   // 5. a character written into the page's words but not declared on the page.
@@ -273,7 +316,7 @@ export function measureLaw4(story, { childAge, standard, singlePlaceRequested = 
   const unnamed = [];
   pages.forEach((p, i) => {
     const text = String(p.text || "");
-    for (const c of plan.cast) {
+    for (const c of secondary) {
       if (!c.nameInStory) continue;
       if (!text.includes(c.nameInStory)) continue;
       if (!(p.characters || []).includes(c.id)) unnamed.push(`עמ' ${i}: "${c.nameInStory}" בטקסט ולא ברשימת העמוד`);
@@ -309,7 +352,7 @@ export function measureLaw4(story, { childAge, standard, singlePlaceRequested = 
   for (const [k, he] of [["goal", "מטרה"], ["obstacle", "מכשול"], ["twist", "תפנית"], ["ending", "סוף"]]) {
     if (!String(plan.plot?.[k] || "").trim()) failures.push(`העלילה לא הוכרזה: ${he}`);
   }
-  const roleless = plan.cast.filter(c => !c.role).map(c => c.id);
+  const roleless = secondary.filter(c => !c.role).map(c => c.id);
   if (roleless.length) failures.push(`דמויות בלי תפקיד מוצהר בעלילה: ${roleless.join(", ")}`);
   if (!pages.some(p => p.humour === true)) failures.push(`אין עמוד הומור מסומן`);
   if (!pages.some(p => p.warmth === true)) failures.push(`אין עמוד חום מסומן`);
@@ -319,7 +362,7 @@ export function measureLaw4(story, { childAge, standard, singlePlaceRequested = 
   judgement.push(`מכשול: ${plan.plot?.obstacle || "—"}`);
   judgement.push(`תפנית: ${plan.plot?.twist || "—"}`);
   judgement.push(`סוף: ${plan.plot?.ending || "—"}`);
-  for (const c of plan.cast) judgement.push(`תפקיד ${c.id}: ${c.role || "—"}`);
+  for (const c of secondary) judgement.push(`תפקיד ${c.id}: ${c.role || "—"}`);
   const humourPages = pages.map((p, i) => [i, p]).filter(([, p]) => p.humour === true).map(([i]) => i);
   const warmthPages = pages.map((p, i) => [i, p]).filter(([, p]) => p.warmth === true).map(([i]) => i);
   judgement.push(`עמוד הומור: ${humourPages.length ? humourPages.map(i => `עמ' ${i}`).join(", ") : "—"}`);
@@ -331,11 +374,14 @@ export function measureLaw4(story, { childAge, standard, singlePlaceRequested = 
     failures,
     judgement,
     standard: s,
+    // Carried so formatPlan can mark a hero entry with the same test that was
+    // used to measure, instead of a second copy of the rule.
+    childName,
     counts: {
       places: distinct.size,
       worstRun,
       worstRunAt: worstAt,
-      cast: plan.cast.length,
+      cast: secondary.length,
       situations: distinctSituations.size,
       wowPages: wow.length,
     },
@@ -367,10 +413,14 @@ export function formatPlan(story, measurement) {
     if (p.look) L.push(`                 ${p.look}`);
   }
   L.push("");
-  L.push(`דמויות משנה (${plan.cast.length}):`);
+  const heroName = measurement?.childName || "";
+  L.push(`דמויות משנה (${plan.cast.filter(c => !isHeroEntry(c, heroName)).length}):`);
   for (const c of plan.cast) {
     const on = pages.map((pg, i) => [i, pg]).filter(([, pg]) => (pg.characters || []).includes(c.id)).map(([i]) => i);
-    L.push(`  ${(c.nameInStory || c.id)} (${c.id}) — עמודים ${on.length ? on.join(", ") : "אף אחד"}`);
+    // A hero entry is shown rather than hidden: it is a declaration error the
+    // owner should see, and the look in it is NOT spliced into any prompt.
+    const hero = isHeroEntry(c, heroName) ? "  ← הגיבור, לא דמות משנה — לא מודבק לאף פרומפט" : "";
+    L.push(`  ${(c.nameInStory || c.id)} (${c.id}) — עמודים ${on.length ? on.join(", ") : "אף אחד"}${hero}`);
     L.push(`      מראה קבוע: ${c.look || "— חסר"}`);
     L.push(`      תפקיד:     ${c.role || "— חסר"}`);
   }

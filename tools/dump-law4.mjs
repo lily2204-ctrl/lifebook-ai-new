@@ -51,7 +51,7 @@ function goodStory() {
 }
 
 const STD = law4Standard(3, 'narrow');   // 3 places, <=4 consecutive
-const opts = { childAge: 3, standard: STD };
+const opts = { childAge: 3, childName: 'נועם', standard: STD };
 
 // Each case: a label, a mutation, and the substring that MUST appear in the
 // failure list. Asserting on the message and not only on the count, so a case
@@ -76,6 +76,17 @@ const BREAKS = [
   ['מכשול לא הוכרז',      s => { s.scenePlan.plot.obstacle = ''; }, 'העלילה לא הוכרזה: מכשול'],
   ['אין עמוד הומור',      s => { s.pages.forEach(p => { p.humour = false; }); }, 'אין עמוד הומור'],
   ['אין עמוד חום',        s => { s.pages.forEach(p => { p.warmth = false; }); }, 'אין עמוד חום'],
+  // Measured on the real first test book (411e67a3, 2026-12-07): the writer
+  // declared an entry with id "hero" at the head of the cast, three attempts
+  // running. Two separate cases, because there are two ways to say "the hero".
+  ['הגיבור ברשימה לפי id', s => {
+    s.scenePlan.cast.unshift({ id: 'hero', nameInStory: 'נועם', look: 'Use the supplied visual reference.', role: 'the hero' });
+    s.pages.forEach(p => { p.characters = ['hero', ...p.characters]; });
+  }, 'הגיבור הוכרז ברשימת הדמויות'],
+  ['הגיבור ברשימה לפי שם', s => {
+    s.scenePlan.cast.unshift({ id: 'noam-the-boy', nameInStory: 'נועם', look: 'a small boy with dark curls', role: 'the hero' });
+    s.pages.forEach(p => { p.characters = ['noam-the-boy', ...p.characters]; });
+  }, 'הגיבור הוכרז ברשימת הדמויות'],
 ];
 
 let bad = 0;
@@ -169,6 +180,27 @@ console.log('\n5. המראה הקבוע של דמויות המשנה — ומס�
   // Page with nobody on it gets no sentence at all, rather than an empty claim.
   const alone = { ...s, pages: s.pages.map(p => ({ ...p, characters: [] })) };
   ok(castLookSentence(alone, 0, protectAppearance) === '', 'עמוד בלי דמויות — אין משפט', '""');
+
+  // The hero's own look must never be spliced, because what IS spliced is
+  // protected, and protected means the law 1.3 filter is forbidden to touch it.
+  // This is the one place where law 4's mechanism could become a hole straight
+  // through law 1.3, so it is tested with the worst case: a hero entry whose
+  // look is a full appearance sentence, present on the page.
+  const withHero = goodStory();
+  withHero.scenePlan.cast.unshift({
+    id: 'hero', nameInStory: 'נועם',
+    look: 'a small boy with light brown hair and green eyes',
+    role: 'the hero',
+  });
+  withHero.pages.forEach(p => { p.characters = ['hero', ...p.characters]; });
+  const heroLine = castLookSentence(withHero, 5, protectAppearance, 'נועם');
+  ok(!heroLine.includes('light brown hair') && !heroLine.includes('green eyes'),
+    'מראה הגיבור לא מודבק', heroLine || '(אין משפט)');
+  ok(heroLine.includes('teddy bear'), 'ושל דמויות המשנה כן', heroLine);
+  // And the whole prompt must come out of the filter without the hero's hair,
+  // which is the only measurement that matters here.
+  const heroComposed = stripAppearanceWords(`Full-body shot of the young storybook hero. ${heroLine}`);
+  ok(!heroComposed.text.includes('light brown hair'), 'והפרומפט שיוצא נקי ממנו', heroComposed.text);
 }
 
 console.log('\n6. אזהרת "מקום אחד" — מזהירה, לא מחליטה');
