@@ -1,0 +1,416 @@
+// law4.js — supreme-adjacent rule 4: the world has to move, and the plot has to
+// be a plot. Owner work order 2026-12-07.
+//
+// The complaint it exists to answer, in the owner's words: "8 of 12 pages on the
+// same hill with the same kite and the same fox, 4 pages in the same kitchen,
+// one secondary character, and not one breathtaking illustration."
+//
+// ── The one design decision everything else follows from ────────────────────
+//
+// The places are DECLARED by the writer, not guessed from its prose.
+//
+// tools/dump-scene-variety.mjs measured the complaint with a word list, and
+// said so in its own header: a word list cannot tell "the hill at the edge of
+// the field" from a hill two miles away, and it knows only the nouns written
+// into it. That is the fifth time in this project a checker has been caught
+// reading adjacency as meaning. So law 4 does not ask a classifier where a page
+// happens. It makes the writer name the place, give it an id, and point each
+// page at one id — and then the counting is arithmetic on ids, which cannot be
+// wrong about what it counted.
+//
+// The price is honest and worth stating: a declared field can lie. A writer can
+// call two different scenes "kitchen" or one scene by two names. Arithmetic on
+// ids cannot catch that. What catches it is the owner's eye, which is exactly
+// why formatPlan() exists and why the plan is shown before a single illustration
+// is paid for.
+//
+// ── What blocks and what does not ──────────────────────────────────────────
+//
+// Owner ruling: COUNTS BLOCK. JUDGEMENT DOES NOT. A count is a thing a machine
+// cannot be wrong about — how many places, how many pages in a row, how many of
+// the six situations, whether page 5 has the second character. Those fail the
+// attempt and buy a rewrite. Whether the obstacle is a real obstacle, whether
+// the twist surprises, whether the humour is funny — those are printed for the
+// owner and never block, because a gate that blocks on a guess fails good books
+// for a reason nobody can check.
+
+// ── the standard ────────────────────────────────────────────────────────────
+// From age 5 the standard is settled: 4 places, no more than 3 consecutive
+// pages in one of them. For ages 2-4 the owner has NOT ruled yet — she asked to
+// see two test books on one story idea, differing only in this, and decide by
+// eye. Until she does, `variant` selects which one is in force and the default
+// is the gentler of the two. The default is a placeholder, not a decision.
+export function law4Standard(childAge, variant = "narrow") {
+  const age = Number(childAge);
+  if (Number.isFinite(age) && age >= 5) {
+    return { minPlaces: 4, maxConsecutive: 3, label: "גיל 5+ — תקן מאושר", settled: true };
+  }
+  if (variant === "wide") {
+    return { minPlaces: 4, maxConsecutive: 3, label: "גיל 2–4 — זרוע ב׳: 4 מקומות, עד 3 רצופים", settled: false };
+  }
+  return { minPlaces: 3, maxConsecutive: 4, label: "גיל 2–4 — זרוע א׳: 3 מקומות, עד 4 רצופים", settled: false };
+}
+
+// The six situations, as the writer must spell them in the JSON. English keys
+// because every structural field the illustrator or the counter reads is
+// English; the Hebrew beside each is for the owner's report only.
+export const SITUATIONS = {
+  "discovery":    "גילוי",
+  "obstacle":     "מכשול",
+  "help":         "עזרה",
+  "climax":       "שיא",
+  "coming home":  "חזרה הביתה",
+  "quiet moment": "רגע שקט",
+};
+export const MIN_SITUATIONS = 4;
+
+export const CAST_MIN = 2;
+export const CAST_MAX = 3;
+// Human page numbers, not indices: "the second character enters by page 5".
+export const SECOND_CAST_BY_PAGE = 5;
+
+const WOW_FRAMING = "wide establishing shot";
+
+// ── the prompt block ────────────────────────────────────────────────────────
+// Appended to the wizard writer prompt. Templates are excluded by owner ruling:
+// a template has its own bible, its own cast and its own places, and law 4 would
+// fight it.
+export function law4Rules({ childAge, standard, singlePlaceRequested = false }) {
+  const s = standard || law4Standard(childAge);
+
+  // The customer's request beats the standard. Deliberately NOT inferred from
+  // the story idea — see shouldWarnAboutSinglePlace() below for why.
+  if (singlePlaceRequested) {
+    return `
+RULE 4 — THE WORLD (the customer asked for ONE place, so the variety-of-place standard is OFF)
+- Keep the story in the single place the customer asked for. Do not invent a journey to satisfy a quota.
+- Everything else in rule 4 still applies in full: the cast, the situations, the one wow page, and variety INSIDE that one place — a different corner, different objects, something that changed since the last page. Twelve pages in one room must still be twelve different pictures.
+${castAndPlotRules()}
+${jsonRules({ minPlaces: 1, maxConsecutive: 12, singlePlace: true })}`;
+  }
+
+  return `
+RULE 4 — THE WORLD MOVES, AND THE PLOT IS A PLOT
+- The story visits at least ${s.minPlaces} DIFFERENT places, and never spends more than ${s.maxConsecutive} pages in a row in the same one. A place is somewhere a child could walk to and know she had arrived: a kitchen, a riverbank, a market street, a loft, a bus. The same room from another angle is NOT a second place.
+- It is ONE plot line travelling between those places — the hero goes somewhere, something happens, she goes on. Not several unrelated episodes stitched together, and not a tour.
+- Inside a place, every page must still be its own picture: a different corner, different objects, or something that has changed since the page before. Two pages that could be the same photograph taken twice are a failure even if they are two legal pages of the same place.
+- Change the light, the weather or the time of day ONLY where the story itself causes it — evening falling, a storm arriving, going indoors. Never as a decoration, and never instead of a new place or a new deed. A dusk version of the same hill is still the same hill.
+- At least ONE page is a wow page: a wide establishing shot that opens onto something large or surprising — a view the child has not seen before, a world much bigger than the hero. One page, not three; it must be the page where the story earns it.
+${castAndPlotRules()}
+${jsonRules(s)}`;
+}
+
+function castAndPlotRules() {
+  return `- ${CAST_MIN} or ${CAST_MAX} secondary characters, and the SECOND of them appears no later than page ${SECOND_CAST_BY_PAGE}. Vary them: do not write two children the same age, or two grandmothers. An animal, a grown-up, an older child, a much younger child — different ages, different sizes, different kinds.
+- Every secondary character has a JOB IN THE PLOT: she helps, she gets in the way, or she changes something. A character who is only there to be sweet does not belong in the book.
+- Use at least ${MIN_SITUATIONS} of these six kinds of page, and label each page with the one it is: ${Object.keys(SITUATIONS).join(", ")}.
+- The plot needs a GOAL the hero wants, a REAL OBSTACLE that genuinely stands in the way (not a worry, not a feeling — something that is actually in the road), at least one TWIST where things turn out other than expected, and an ENDING that closes what the opening opened.
+- One page has a moment of humour and one page has a moment of warmth — both shown through what somebody DOES, never through a word naming a feeling. The age-language rule above is not relaxed for them.
+- Every character who appears in a page's text must be named in that page's "characters" list. The illustrator is given each character's fixed look automatically from the cast list, so describe each one ONCE, in the cast, and never re-describe them page by page.`;
+}
+
+function jsonRules(s) {
+  return `- Add a "scenePlan" object to your JSON, and the fields below to every page. All of it in ENGLISH, including names, exactly like the other fields the illustrator reads:
+  "scenePlan": {
+    "places": [ { "id": "short-slug", "name": "the kitchen", "look": "what the illustrator must draw there, one sentence" } ],
+    "cast":   [ { "id": "short-slug", "nameInStory": "exactly as the name is written in the story text, in the story's own language", "look": "the fixed appearance the illustrator draws every single time, one sentence, never the hero's face", "role": "what this character does to the plot" } ],
+    "plot":   { "goal": "", "obstacle": "", "twist": "", "ending": "" }
+  }
+  and on every page:
+    "place": "the id of one declared place",
+    "sceneChange": "what is different here from the previous page in this same place — a corner, an object, something that changed",
+    "situation": "one of: ${Object.keys(SITUATIONS).join(" | ")}",
+    "characters": [ "cast ids present on this page" ],
+    "wow": true on the single wow page and false everywhere else,
+    "humour": true on the one humour page, "warmth": true on the one warmth page.
+- ${s.singlePlace ? "There is one place, so every page points at it." : `At least ${s.minPlaces} entries in "places", and no more than ${s.maxConsecutive} consecutive pages may share a "place".`}`;
+}
+
+// ── parsing ─────────────────────────────────────────────────────────────────
+// Tolerant on shape, strict on nothing: a missing field becomes an empty one and
+// the measurement below reports it. Parsing must not throw — a story that fails
+// law 4 is still a story, and the attempt loop decides what to do with it.
+export function parseScenePlan(data) {
+  const plan = data?.scenePlan || {};
+  const str = (v) => String(v ?? "").trim();
+  return {
+    places: (Array.isArray(plan.places) ? plan.places : []).map((p, i) => ({
+      id: str(p?.id) || `place${i}`,
+      name: str(p?.name),
+      look: str(p?.look),
+    })),
+    cast: (Array.isArray(plan.cast) ? plan.cast : []).map((c, i) => ({
+      id: str(c?.id) || `cast${i}`,
+      nameInStory: str(c?.nameInStory),
+      look: str(c?.look),
+      role: str(c?.role),
+    })),
+    plot: {
+      goal:     str(plan.plot?.goal),
+      obstacle: str(plan.plot?.obstacle),
+      twist:    str(plan.plot?.twist),
+      ending:   str(plan.plot?.ending),
+    },
+  };
+}
+
+export function parsePagePlan(p) {
+  const str = (v) => String(v ?? "").trim();
+  return {
+    place:       str(p?.place),
+    sceneChange: str(p?.sceneChange),
+    situation:   str(p?.situation).toLowerCase(),
+    characters:  (Array.isArray(p?.characters) ? p.characters : []).map(c => String(c ?? "").trim()).filter(Boolean),
+    wow:     p?.wow === true,
+    humour:  p?.humour === true,
+    warmth:  p?.warmth === true,
+  };
+}
+
+// ── the cast look, spliced in by code ───────────────────────────────────────
+// The fox stayed the same fox across twelve pages only because the engine put
+// the same sentence into every prompt. Asking the writer to "keep them
+// consistent" is the instruction that was already in the prompt when the
+// complaint was written.
+//
+// Wrapped in law 1's protection sentinels: these ARE appearance words, they are
+// deliberate, they belong to a secondary character and not to the child, and
+// the law 1.3 filter must not touch them. Protection is structural rather than
+// grammatical for exactly the reason law1.js records — the filter was caught
+// deleting the mother's hair because it could not tell whose hair it was.
+export function castLookSentence(story, pageIndex, protect = (s) => s) {
+  const cast = story?.scenePlan?.cast || [];
+  const page = story?.pages?.[pageIndex];
+  const ids = page?.characters || [];
+  const present = ids.map(id => cast.find(c => c.id === id)).filter(c => c && c.look);
+  if (!present.length) return "";
+  const looks = present.map(c => c.look.replace(/\s*[.;]\s*$/, "")).join("; ");
+  // "Never the hero's face" is law 1.4, restated at the point of use rather than
+  // trusted to be remembered from the style block.
+  return protect(`The secondary characters in this scene look exactly as follows, identical on every page they appear: ${looks}. None of them has the hero's face.`);
+}
+
+// ── the measurement ─────────────────────────────────────────────────────────
+// failures  — counts. These block an attempt.
+// judgement — for the owner's eye. These never block.
+export function measureLaw4(story, { childAge, standard, singlePlaceRequested = false } = {}) {
+  const s = standard || law4Standard(childAge);
+  const pages = story?.pages || [];
+  const plan = story?.scenePlan || { places: [], cast: [], plot: {} };
+  const failures = [];
+  const judgement = [];
+
+  const placeIds = new Set(plan.places.map(p => p.id));
+  const castIds = new Set(plan.cast.map(c => c.id));
+  const used = pages.map(p => p.place || "");
+
+  // 1. declarations that do not resolve. Checked first: every count below reads
+  // these fields, so a dangling id would make the rest of the numbers fiction.
+  const badPlace = pages.map((p, i) => [i, p.place]).filter(([, id]) => !id || !placeIds.has(id));
+  if (badPlace.length) {
+    failures.push(`עמודים עם מקום שלא הוכרז: ${badPlace.map(([i, id]) => `עמ' ${i}${id ? ` ("${id}")` : " (ריק)"}`).join(", ")}`);
+  }
+  const badCast = [];
+  pages.forEach((p, i) => (p.characters || []).forEach(id => { if (!castIds.has(id)) badCast.push(`עמ' ${i} → "${id}"`); }));
+  if (badCast.length) failures.push(`דמויות בעמוד שאינן ברשימת הדמויות: ${badCast.join(", ")}`);
+
+  // 2. places and runs — the complaint itself, in arithmetic.
+  const distinct = new Set(used.filter(id => placeIds.has(id)));
+  if (!singlePlaceRequested && distinct.size < s.minPlaces) {
+    failures.push(`מקומות שונים: ${distinct.size} (נדרש ${s.minPlaces})`);
+  }
+  let run = 1, worstRun = pages.length ? 1 : 0, worstAt = 0;
+  for (let i = 1; i < used.length; i++) {
+    if (used[i] && used[i] === used[i - 1]) run++; else run = 1;
+    if (run > worstRun) { worstRun = run; worstAt = i - run + 1; }
+  }
+  if (!singlePlaceRequested && worstRun > s.maxConsecutive) {
+    failures.push(`רצף באותו מקום: ${worstRun} עמודים רצופים מעמ' ${worstAt} (מקסימום ${s.maxConsecutive})`);
+  }
+
+  // 3. variety inside a place. Two pages of one place that declare the same
+  // change — or no change — are the "same photograph twice" case.
+  const byPlace = new Map();
+  pages.forEach((p, i) => {
+    if (!p.place) return;
+    if (!byPlace.has(p.place)) byPlace.set(p.place, []);
+    byPlace.get(p.place).push([i, String(p.sceneChange || "").trim().toLowerCase()]);
+  });
+  for (const [id, entries] of byPlace) {
+    if (entries.length < 2) continue;
+    const empty = entries.filter(([, c]) => !c).map(([i]) => i);
+    if (empty.length) failures.push(`מקום "${id}": עמודים ללא תיאור מה השתנה — ${empty.map(i => `עמ' ${i}`).join(", ")}`);
+    const seen = new Map();
+    for (const [i, c] of entries) {
+      if (!c) continue;
+      if (seen.has(c)) failures.push(`מקום "${id}": עמ' ${i} ועמ' ${seen.get(c)} מצהירים על אותו שינוי ("${c}")`);
+      else seen.set(c, i);
+    }
+  }
+
+  // 4. the cast.
+  if (plan.cast.length < CAST_MIN || plan.cast.length > CAST_MAX) {
+    failures.push(`דמויות משנה: ${plan.cast.length} (נדרש ${CAST_MIN}–${CAST_MAX})`);
+  }
+  const firstPageOf = new Map();
+  pages.forEach((p, i) => (p.characters || []).forEach(id => { if (!firstPageOf.has(id)) firstPageOf.set(id, i); }));
+  const entries = [...firstPageOf.entries()].sort((a, b) => a[1] - b[1]);
+  if (entries.length >= 2) {
+    const secondHumanPage = entries[1][1] + 1;
+    if (secondHumanPage > SECOND_CAST_BY_PAGE) {
+      failures.push(`הדמות השנייה נכנסת בעמ' ${secondHumanPage} (נדרש עד עמ' ${SECOND_CAST_BY_PAGE})`);
+    }
+  }
+  const never = plan.cast.filter(c => !firstPageOf.has(c.id)).map(c => c.id);
+  if (never.length) failures.push(`דמויות שהוכרזו ולא מופיעות באף עמוד: ${never.join(", ")}`);
+  const noLook = plan.cast.filter(c => !c.look).map(c => c.id);
+  if (noLook.length) failures.push(`דמויות ללא מראה קבוע: ${noLook.join(", ")} — בלעדיו הקוד לא יכול להדביק להן מראה זהה בכל עמוד`);
+
+  // 5. a character written into the page's words but not declared on the page.
+  // This is the one check that reads prose, and it reads it in the only way that
+  // is safe: an exact search for a name the writer itself declared. It does not
+  // parse, infer, or guess who is present.
+  const unnamed = [];
+  pages.forEach((p, i) => {
+    const text = String(p.text || "");
+    for (const c of plan.cast) {
+      if (!c.nameInStory) continue;
+      if (!text.includes(c.nameInStory)) continue;
+      if (!(p.characters || []).includes(c.id)) unnamed.push(`עמ' ${i}: "${c.nameInStory}" בטקסט ולא ברשימת העמוד`);
+    }
+  });
+  if (unnamed.length) failures.push(`דמות בטקסט שלא הוכרזה בעמוד (ולכן לא תאויר): ${unnamed.join(", ")}`);
+
+  // 6. situations.
+  const situations = pages.map(p => String(p.situation || "").toLowerCase());
+  const badSituation = situations.map((v, i) => [i, v]).filter(([, v]) => !v || !(v in SITUATIONS));
+  if (badSituation.length) {
+    failures.push(`עמודים עם סיטואציה לא מוכרת: ${badSituation.map(([i, v]) => `עמ' ${i}${v ? ` ("${v}")` : " (ריק)"}`).join(", ")}`);
+  }
+  const distinctSituations = new Set(situations.filter(v => v in SITUATIONS));
+  if (distinctSituations.size < MIN_SITUATIONS) {
+    failures.push(`סוגי סיטואציה שונים: ${distinctSituations.size} (נדרש ${MIN_SITUATIONS} מתוך 6)`);
+  }
+
+  // 7. the wow page. Both halves are counts: the flag, and the framing the flag
+  // claims. "Breathtaking" is not measurable and is not measured — what is
+  // measured is that exactly one page was nominated and that it is a wide shot.
+  const wow = pages.map((p, i) => [i, p]).filter(([, p]) => p.wow === true);
+  if (!wow.length) failures.push(`אין עמוד וואו מסומן`);
+  if (wow.length > 1) failures.push(`${wow.length} עמודי וואו מסומנים (נדרש אחד: ${wow.map(([i]) => `עמ' ${i}`).join(", ")})`);
+  for (const [i, p] of wow) {
+    if (!String(p.imagePrompt || "").toLowerCase().startsWith(WOW_FRAMING)) {
+      failures.push(`עמ' ${i} מסומן וואו אך אינו נפתח ב-"${WOW_FRAMING}"`);
+    }
+  }
+
+  // 8. the plot fields exist. Whether they are GOOD is the owner's call; whether
+  // they were written at all is arithmetic.
+  for (const [k, he] of [["goal", "מטרה"], ["obstacle", "מכשול"], ["twist", "תפנית"], ["ending", "סוף"]]) {
+    if (!String(plan.plot?.[k] || "").trim()) failures.push(`העלילה לא הוכרזה: ${he}`);
+  }
+  const roleless = plan.cast.filter(c => !c.role).map(c => c.id);
+  if (roleless.length) failures.push(`דמויות בלי תפקיד מוצהר בעלילה: ${roleless.join(", ")}`);
+  if (!pages.some(p => p.humour === true)) failures.push(`אין עמוד הומור מסומן`);
+  if (!pages.some(p => p.warmth === true)) failures.push(`אין עמוד חום מסומן`);
+
+  // ── judgement: printed, never blocking ────────────────────────────────────
+  judgement.push(`מטרה: ${plan.plot?.goal || "—"}`);
+  judgement.push(`מכשול: ${plan.plot?.obstacle || "—"}`);
+  judgement.push(`תפנית: ${plan.plot?.twist || "—"}`);
+  judgement.push(`סוף: ${plan.plot?.ending || "—"}`);
+  for (const c of plan.cast) judgement.push(`תפקיד ${c.id}: ${c.role || "—"}`);
+  const humourPages = pages.map((p, i) => [i, p]).filter(([, p]) => p.humour === true).map(([i]) => i);
+  const warmthPages = pages.map((p, i) => [i, p]).filter(([, p]) => p.warmth === true).map(([i]) => i);
+  judgement.push(`עמוד הומור: ${humourPages.length ? humourPages.map(i => `עמ' ${i}`).join(", ") : "—"}`);
+  judgement.push(`עמוד חום: ${warmthPages.length ? warmthPages.map(i => `עמ' ${i}`).join(", ") : "—"}`);
+  judgement.push(`עמוד וואו: ${wow.length ? wow.map(([i]) => `עמ' ${i}`).join(", ") : "—"}`);
+
+  return {
+    blocking: failures.length === 0,
+    failures,
+    judgement,
+    standard: s,
+    counts: {
+      places: distinct.size,
+      worstRun,
+      worstRunAt: worstAt,
+      cast: plan.cast.length,
+      situations: distinctSituations.size,
+      wowPages: wow.length,
+    },
+  };
+}
+
+// ── the plan, for the owner's eye, before anything is paid for ──────────────
+// Owner ruling 2026-12-07: "show me the scene plan of each book — places,
+// characters, situations, wow pages — before we pay for a single illustration."
+// Everything here comes from the writer's own declarations, so what she reads is
+// what the illustrator will be told.
+export function formatPlan(story, measurement) {
+  const plan = story?.scenePlan || { places: [], cast: [], plot: {} };
+  const pages = story?.pages || [];
+  const placeName = (id) => plan.places.find(p => p.id === id)?.name || id || "—";
+  const castName = (id) => {
+    const c = plan.cast.find(x => x.id === id);
+    return c ? (c.nameInStory || c.id) : id;
+  };
+  const L = [];
+  L.push(`כותרת: ${story?.title || "—"}`);
+  L.push(`כותרת משנה: ${story?.subtitle || "—"}`);
+  L.push(`התקן שחל: ${measurement?.standard?.label || "—"}${measurement?.standard?.settled === false ? "  (טרם הוכרע — זו הזרוע הנבדקת)" : ""}`);
+  L.push("");
+  L.push(`מקומות (${plan.places.length}):`);
+  for (const p of plan.places) {
+    const on = pages.map((pg, i) => [i, pg]).filter(([, pg]) => pg.place === p.id).map(([i]) => i);
+    L.push(`  ${p.id.padEnd(14)} ${p.name} — עמודים ${on.length ? on.join(", ") : "אף אחד"}`);
+    if (p.look) L.push(`                 ${p.look}`);
+  }
+  L.push("");
+  L.push(`דמויות משנה (${plan.cast.length}):`);
+  for (const c of plan.cast) {
+    const on = pages.map((pg, i) => [i, pg]).filter(([, pg]) => (pg.characters || []).includes(c.id)).map(([i]) => i);
+    L.push(`  ${(c.nameInStory || c.id)} (${c.id}) — עמודים ${on.length ? on.join(", ") : "אף אחד"}`);
+    L.push(`      מראה קבוע: ${c.look || "— חסר"}`);
+    L.push(`      תפקיד:     ${c.role || "— חסר"}`);
+  }
+  L.push("");
+  L.push(`עלילה — לעין שלך, לא נחסם:`);
+  L.push(`  מטרה:  ${plan.plot?.goal || "—"}`);
+  L.push(`  מכשול: ${plan.plot?.obstacle || "—"}`);
+  L.push(`  תפנית: ${plan.plot?.twist || "—"}`);
+  L.push(`  סוף:   ${plan.plot?.ending || "—"}`);
+  L.push("");
+  L.push(`העמודים:`);
+  for (const [i, p] of pages.entries()) {
+    const flags = [p.wow && "וואו", p.humour && "הומור", p.warmth && "חום"].filter(Boolean).join("+");
+    L.push(`  עמ' ${String(i).padStart(2)} | ${placeName(p.place).padEnd(18)} | ${
+      (SITUATIONS[String(p.situation || "").toLowerCase()] || p.situation || "—").padEnd(12)} | ${
+      (p.characters || []).map(castName).join(", ") || "—"}${flags ? `  [${flags}]` : ""}`);
+    if (p.sceneChange) L.push(`         מה השתנה: ${p.sceneChange}`);
+  }
+  if (measurement) {
+    L.push("");
+    L.push(measurement.blocking
+      ? `שער חוק 4: עובר — ${measurement.counts.places} מקומות, רצף ${measurement.counts.worstRun}, ${measurement.counts.cast} דמויות, ${measurement.counts.situations} סוגי סיטואציה`
+      : `שער חוק 4: נכשל — ${measurement.failures.length} כשלים:`);
+    for (const f of measurement.failures) L.push(`  ✗ ${f}`);
+  }
+  L.push("");
+  L.push(`מה התוכנית הזאת לא מוכיחה: המקומות נספרים לפי מה שהכותב הצהיר, לא לפי`);
+  L.push(`ניתוח הסצנה. אם הוא קרא לשתי סצנות שונות באותו שם, או לאותה סצנה בשני`);
+  L.push(`שמות — החשבון לא יידע. זאת בדיוק הסיבה שהתוכנית מוצגת לעין לפני איור.`);
+  return L.join("\n");
+}
+
+// The customer's request beats the standard — but it is NOT read out of her free
+// text. "בבית" in a story idea can mean "the whole story at home" or "it starts
+// at home"; a check cannot tell those apart, and the one that guesses wrong
+// either invents a journey she did not want or waives the standard she did. So
+// this only ever WARNS, and the waiver is an explicit flag somebody sets.
+const SINGLE_PLACE_HINTS = ["רק ב", "כל הסיפור ב", "לא לצאת", "בבית בלבד", "במקום אחד", "only at", "entire story at", "stays at home", "stays in"];
+export function shouldWarnAboutSinglePlace(storyIdea = "") {
+  const t = String(storyIdea).toLowerCase();
+  const hits = SINGLE_PLACE_HINTS.filter(h => t.includes(h.toLowerCase()));
+  return hits.length ? hits : null;
+}
