@@ -28,9 +28,6 @@ let pages = [];
 let fullImages = [];
 let currentPageIndex = 0;
 
-// In-session cache so we never re-generate the same image twice
-const generatedImageCache = new Map();
-
 // ─── Load book from API ───────────────────────────────────────────────────────
 async function loadBook() {
   if (!bookId) {
@@ -44,35 +41,20 @@ async function loadBook() {
   return data.book;
 }
 
-// ─── Generate a page image on demand (fallback if not pre-generated) ──────────
-async function generatePageImage(page, index) {
-  const cacheKey = `gen-${index}`;
-  if (generatedImageCache.has(cacheKey)) {
-    return generatedImageCache.get(cacheKey);
-  }
-
-  const characterReference = book.characterReference || {};
-
-  const res = await fetch(`${API_BASE}/generate-image`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      prompt: page.imagePrompt || "",
-      illustration_style: book.illustrationStyle || "Soft Storybook",
-      characterPromptCore: characterReference.characterPromptCore || "",
-      characterSummary: characterReference.characterSummary || ""
-    })
-  });
-
-  const result = await res.json();
-  if (!res.ok) throw new Error(result?.message || `Failed to generate image for page ${index + 1}`);
-
-  const src = `data:image/png;base64,${result.imageBase64}`;
-  generatedImageCache.set(cacheKey, src);
-  return src;
-}
-
-// ─── Get image for a page — prefer stored, fallback to generate ───────────────
+// ─── Get image for a page — stored only ──────────────────────────────────────
+// The reader used to have a third branch: if a page had no stored image it
+// POSTed to /generate-image and drew one on the spot from
+// characterPromptCore — words, with no reference photo. That is a breach of
+// both supreme illustration laws (LIFEBOOK_SPEC.md §1א): law 1.2, because it
+// produced an illustration without the photo, and law 1.3, because it built
+// the child out of an appearance description. It was also the only one of the
+// photo-free routes a customer could reach by herself. Removed 2026-12-02
+// together with the endpoint it called.
+//
+// A page with no image is now simply reported as missing. Under law 1.2 a book
+// in that state is a failed book and should never have been delivered — the
+// right fix is POST /api/books/:id/regenerate-page, not an unlike child drawn
+// quietly in the browser.
 async function getPageImage(index) {
   // 1. Use fullImages stored in Supabase if available
   if (Array.isArray(fullImages) && fullImages[index]) {
@@ -90,10 +72,7 @@ async function getPageImage(index) {
     return `data:image/png;base64,${preview}`;
   }
 
-  // 3. Last resort: generate fresh (costs API call)
-  const page = pages[index];
-  if (!page) throw new Error(`No page data at index ${index}`);
-  return await generatePageImage(page, index);
+  throw new Error(`No illustration stored for page ${index + 1}`);
 }
 
 // ─── Render the current page ──────────────────────────────────────────────────

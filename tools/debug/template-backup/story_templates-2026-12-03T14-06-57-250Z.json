@@ -1,0 +1,268 @@
+[
+  {
+    "id": "26ef9ed5-1310-4c41-84ba-8861df51fd07",
+    "slug": "dad-hero",
+    "name": "אבא שלי גיבור",
+    "description": "ספר אישי על הקשר המיוחד עם אבא, עם סצנות מותאמות לתפקיד האבא",
+    "active": true,
+    "input_schema": {
+      "fields": [
+        {
+          "key": "childName",
+          "type": "text",
+          "label": "שם הילד/ה",
+          "required": true
+        },
+        {
+          "key": "childAge",
+          "max": 10,
+          "min": 2,
+          "type": "number",
+          "label": "גיל",
+          "required": true
+        },
+        {
+          "key": "childGender",
+          "type": "select",
+          "label": "מין",
+          "options": [
+            "ילד",
+            "ילדה"
+          ],
+          "required": true
+        },
+        {
+          "key": "dadName",
+          "type": "text",
+          "label": "שם האבא",
+          "required": true,
+          "placeholder": "למשל: דני"
+        },
+        {
+          "key": "dadRole",
+          "type": "select",
+          "label": "מה אבא עושה?",
+          "options": [
+            "משרת בצבא",
+            "עובד רחוק",
+            "נוסע הרבה",
+            "אחר"
+          ],
+          "required": true
+        },
+        {
+          "key": "illustrationStyle",
+          "type": "select",
+          "label": "סגנון איור",
+          "options": [
+            {
+              "label": "אקוורל",
+              "value": "watercolor"
+            },
+            {
+              "label": "תלת-ממד מצויר",
+              "value": "soft3d"
+            }
+          ],
+          "required": true
+        }
+      ]
+    },
+    "story_skeleton": "אתה עוזר כותב ספרי ילדים מקצועיים.\n\nהילד: {{childName}}, בן/בת {{childAge}}.\n{{genderNote}}\n\nהספר נקרא \"אבא שלי גיבור\" — סיפור חם ורגשי על הקשר המיוחד בין {{childName}} לאבא {{dadName}}, שתפקידו דורש ממנו לפעמים להיות רחוק מהבית. אבא {{dadName}} הוא {{dadRoleVariant}}.\n\n**עלילת הספר — שמור בדיוק על המבנה הזה:**\n\nפתיחה (עמודים 1-2): רגעים חמים בין {{childName}} לאבא {{dadName}}. חיוך גדול, חיבוק, אהבה. תאר את אבא {{dadName}} כדמות חזקה ואוהבת — {{dadRoleVariant}}. {{childName}} גאה/גאה באבא.\n\nגעגוע (עמודים 3-5): לפעמים אבא {{dadName}} צריך לצאת מהבית בגלל תפקידו. {{childName}} מתגעגע/ת. תאר איך {{childName}} סופר/ת את הימים, מחזיק/ה תמונה של אבא, מצייר/ת לו ציור — האהבה נשארת חזקה גם מרחוק. רגש אמיתי אך חם ומלא תקווה, לא עצוב מדי.\n\nקשר מרחוק (עמודים 6-7): {{childName}} מוצא/ת דרכים לשמור על הקשר — חושב/ת על אבא {{dadName}} כל לילה, שולח/ת לו נשיקה, יודע/ת שהוא אוהב אותו/ה תמיד.\n\nהחזרה (עמודים 8-10): הרגע הגדול — אבא {{dadName}} חוזר הביתה! {{childName}} רץ/ה לחיבוק הכי גדול בעולם. שמחה, דמעות של אושר, התרגשות. אבא הוא גיבור — לא רק בגלל תפקידו, אלא בגלל כמה שהוא אוהב.\n\nסיום (עמודים 11-12): אבא {{dadName}} אומר/ת ל{{childName}} כמה הוא אוהב אותו/ה, ושהוא תמיד יהיה הגיבור שלו/שלה. משפט סיום חם.\n\nכתוב את הסיפור בעברית. כל עמוד: 35-70 מילים. הוסף imagePrompt באנגלית לכל עמוד.\n\nהחזר JSON בלבד:\n{ \"title\": \"...\", \"subtitle\": \"...\", \"pages\": [{ \"text\": \"...\", \"imagePrompt\": \"...\" }] }\n\nכללים:\n- בדיוק 12 עמודים\n- {{childName}} הוא/היא גיבור/ת הסיפור בכל עמוד\n- כשמופיע האב — תמיד \"אבא {{dadName}}\", לא רק השם לבד\n- ללא מספרי עמודים בתוך הטקסט\n- imagePrompt תמיד באנגלית, מתאר את הסצנה ואת מראה האב, אך לא את מראה הילד (מגיע מתמונה)\n- {{genderNote}}",
+    "variations": {
+      "dadRole": {
+        "אחר": "עובד קשה",
+        "משרת בצבא": "משרת בצבא ולובש מדים",
+        "נוסע הרבה": "נוסע הרבה לעבודה",
+        "עובד רחוק": "עובד רחוק מהבית"
+      }
+    },
+    "illustration_style": null,
+    "illustration_notes": null,
+    "created_at": "2026-06-21T08:54:08.392726+00:00",
+    "updated_at": "2026-06-21T08:54:08.392726+00:00",
+    "character_bible": {
+      "aba": "man ~40, skin tone derived from child photo, short brown hair, short neat beard, blue shirt",
+      "ach": "young toddler boy, skin tone derived from child photo, short brown hair",
+      "ima": "woman ~35, skin tone derived from child photo, long brown hair, soft top",
+      "_rule": "Family characters = skin tone derived from child. All other characters = light skin unless stated otherwise.",
+      "achot": "young girl (only if requested), skin tone derived from child photo, curly brown hair"
+    }
+  },
+  {
+    "id": "3ede7920-d6c4-447b-8f88-7ab580cea1b8",
+    "slug": "allergy-hero",
+    "name": "גיבור העל והקריפטונייט הסודי שלו",
+    "description": "ספר ילדים על אלרגיות — הילד הוא גיבור-על שמגלה את הקריפטונייט שלו ולמד לחיות איתו בכבוד.",
+    "active": true,
+    "input_schema": {
+      "fields": [
+        {
+          "key": "childName",
+          "type": "text",
+          "label": "שם הילד/ה",
+          "required": true
+        },
+        {
+          "key": "childAge",
+          "max": 10,
+          "min": 2,
+          "type": "number",
+          "label": "גיל",
+          "required": true
+        },
+        {
+          "key": "childGender",
+          "type": "select",
+          "label": "מין",
+          "options": [
+            "ילד",
+            "ילדה"
+          ],
+          "required": true
+        },
+        {
+          "key": "allergyType",
+          "type": "select",
+          "label": "סוג האלרגיה",
+          "options": [
+            "בוטנים",
+            "אגוזים",
+            "חלב",
+            "ביצים",
+            "שומשום",
+            "אחר"
+          ],
+          "required": true
+        },
+        {
+          "key": "allergyOther",
+          "type": "text",
+          "label": "פרט את האלרגיה",
+          "showIf": {
+            "field": "allergyType",
+            "value": "אחר"
+          },
+          "required": false
+        },
+        {
+          "key": "illustrationStyle",
+          "type": "select",
+          "label": "סגנון איור",
+          "options": [
+            {
+              "label": "אקוורל",
+              "value": "watercolor"
+            },
+            {
+              "label": "תלת-ממד מצויר",
+              "value": "soft3d"
+            }
+          ],
+          "required": true
+        }
+      ]
+    },
+    "story_skeleton": "אתה עוזר כותב ספרי ילדים מקצועיים.\n\nהילד: {{childName}}, בן/בת {{childAge}}.\n{{genderNote}}\n\n**עלילת הספר — שמור בדיוק על המבנה הזה:**\n\nפתיחה (עמודים 1-2): {{childName}} מגלה שיש לו/לה כוח-על מיוחד — היכולת לחוש סכנות בלתי-נראות.\nמשבר (עמודים 3-5): {{childName}} פוגש/ת את הקריפטונייט שלו/שלה: {{allergyVariant}}. תאר מה קורה לגוף בצורה ידידותית לילדים, ללא פחד.\nגיבור (עמודים 6-8): {{childName}} לומד/ת להיות גיבור/ה חכם/ה — מזהה את הסכנה, שואל/ת מבוגרים, יודע/ת איזו תרופה עוזרת לו/לה.\nניצחון (עמודים 9-11): {{childName}} מציל/ה יום משחק של החברים כי זיהה/ה את הסכנה בזמן.\nסיום (עמוד 12): {{childName}} מבין/ה — האלרגיה לא מגדירה אותו/ה, היא חלק מהכוח שלו/שלה.\n\nכתוב את הסיפור בעברית. כל עמוד: 35-70 מילים. הוסף imagePrompt באנגלית לכל עמוד.\n\nהחזר JSON בלבד:\n{ \"title\": \"...\", \"subtitle\": \"...\", \"pages\": [{ \"text\": \"...\", \"imagePrompt\": \"...\" }] }\n\nכללים:\n- בדיוק 12 עמודים\n- {{childName}} הוא/היא גיבור/ת הסיפור בכל עמוד\n- ללא מספרי עמודים בתוך הטקסט\n- imagePrompt תמיד באנגלית",
+    "variations": {
+      "allergyType": {
+        "אחר": "אלרגיה ל-{{allergyOther}} — הגוף של {{childName}} מזהה את {{allergyOther}} כסכנה ומפעיל מגן-על; תאר את התגובה בגובה עיני ילד, ללא הפחדה",
+        "חלב": "אלרגיה לחלב — הגוף של {{childName}} מתנגד לחלבוני החלב; תאר כאבי בטן, פריחה, עייפות — בגובה עיני ילד, ללא הפחדה",
+        "ביצים": "אלרגיה לביצים — הגוף של {{childName}} מזהה חלבוני ביצה כגורם זר; תאר פריחה, הקאה, כאבי בטן — בגובה עיני ילד, ללא הפחדה",
+        "אגוזים": "אלרגיה לאגוזים — הגוף של {{childName}} מגיב לחלבוני אגוזי מלך, קשיו, שקדים וכדומה; תאר גירוד בפה, נפיחות, פריחה — בגובה עיני ילד, ללא הפחדה",
+        "בוטנים": "אלרגיה לבוטנים — הגוף של {{childName}} מזהה בוטנים כסכנה ומפעיל מגן-על; תאר גירוד, נפיחות קלה, קושי בנשימה — בגובה עיני ילד, ללא הפחדה",
+        "שומשום": "אלרגיה לשומשום — הגוף של {{childName}} מגיב לזרעי שומשום הנמצאים בלחם, טחינה וחומוס; תאר גירוד, נפיחות בשפתיים, כאבי בטן — בגובה עיני ילד, ללא הפחדה"
+      }
+    },
+    "illustration_style": "watercolor, warm and soft, children book illustration, gentle colors, friendly and safe atmosphere",
+    "illustration_notes": "Every illustration must show the child as confident and capable, never scared. Medical items (EpiPen, allergy bracelet) should look like superhero accessories. Food allergens shown as cartoonish villains, not real food. NO text, letters, or numbers inside any illustration.",
+    "created_at": "2026-06-16T10:57:34.134506+00:00",
+    "updated_at": "2026-06-16T10:57:34.134506+00:00",
+    "character_bible": null
+  },
+  {
+    "id": "40c6e484-ff0a-4b0e-b468-4f7cebc9489e",
+    "slug": "ethiopia-roots",
+    "name": "עלייה מאתיופיה — מסע של שורשים",
+    "description": "ספר על מסע הגבורה של המשפחה מאתיופיה לישראל, מסופר על ידי הסבא והסבתא",
+    "active": true,
+    "input_schema": {
+      "fields": [
+        {
+          "key": "childName",
+          "type": "text",
+          "label": "שם הילד/ה",
+          "required": true
+        },
+        {
+          "key": "childAge",
+          "max": 10,
+          "min": 2,
+          "type": "number",
+          "label": "גיל",
+          "required": true
+        },
+        {
+          "key": "childGender",
+          "type": "select",
+          "label": "מין",
+          "options": [
+            "ילד",
+            "ילדה"
+          ],
+          "required": true
+        },
+        {
+          "key": "grandpaName",
+          "type": "text",
+          "label": "שם הסבא (אופציונלי)",
+          "required": false,
+          "placeholder": "למשל: אברהם"
+        },
+        {
+          "key": "grandmaName",
+          "type": "text",
+          "label": "שם הסבתא (אופציונלי)",
+          "required": false,
+          "placeholder": "למשל: מרים"
+        },
+        {
+          "key": "regionName",
+          "type": "text",
+          "label": "אזור באתיופיה (אופציונלי)",
+          "required": false,
+          "placeholder": "למשל: גונדר"
+        },
+        {
+          "key": "illustrationStyle",
+          "type": "select",
+          "label": "סגנון איור",
+          "options": [
+            {
+              "label": "אקוורל",
+              "value": "watercolor"
+            },
+            {
+              "label": "תלת-ממד מצויר",
+              "value": "soft3d"
+            }
+          ],
+          "required": true
+        }
+      ]
+    },
+    "story_skeleton": "אתה עוזר כותב ספרי ילדים מקצועיים.\n\nהילד: {{childName}}, בן/בת {{childAge}}.\n{{genderNote}}\n\nהספר נקרא \"מסע של שורשים\" — סיפור מרגש על שורשים, גבורה ומשפחה, על רקע עליית יהודי אתיופיה לישראל.\n\n**עלילת הספר — שמור בדיוק על המבנה הזה:**\n\nפתיחה (עמודים 1-2): ערב חמים. {{childName}} מתכרבל/ת אצל סבא {{grandpaName}} וסבתא {{grandmaName}}, והם פותחים בסיפור על מקום רחוק וכפר ירוק באתיופיה ({{regionName}}). תאר את החום, הסקרנות בעיני {{childName}}, את הקול החם של סבא וסבתא.\n\nמשבר ומסע (עמודים 3-6): סבא {{grandpaName}} מספר/ת על הלילה שבו המשפחה יצאה למסע גדול אל ארץ ישראל — ההליכה הארוכה במדבר, החום ביום והקור בלילה, הקושי, והאמונה שהחזיקה אותם יחד. {{childName}} מקשיב/ה בעיניים גדולות ולב פתוח.\n\nתקווה והגעה (עמודים 7-8): הרגע הגדול — המטוס שנשא אותם לישראל, הנחיתה, הדמעות והשמחה, תחילתם של חיים חדשים מלאי תקווה.\n\nגאווה (עמודים 9-11): {{childName}} מבין/ה שהשורשים שלו/שלה הם מקור של גאווה וכוח, ושהסיפור הגדול ממשיך דרכו/דרכה — הדור הבא. רגע חם בין {{childName}} לסבא {{grandpaName}} וסבתא {{grandmaName}}.\n\nסיום (עמוד 12): משפט סיום חם וקצר על שורשים שממשיכים לדור הבא.\n\nכתוב את הסיפור בעברית. כל עמוד: 35-70 מילים.\n\n**הנחיות ל-imagePrompt (חשוב מאוד — קרא בעיון):**\nלכל עמוד כתוב imagePrompt באנגלית שהוא תיאור ויזואלי עשיר ומלא של הסצנה כולה — מה רואים בתמונה: המקום (כפר אתיופי עם בתים עגולים / מדבר רחב עם שמש גדולה / מטוס בשמיים / נחיתה בישראל), הדמויות ומה הן עושות, האווירה, האור. כל imagePrompt חייב להיות שונה ומותאם לתוכן העמוד.\n\nמראה הדמויות בתוך ה-imagePrompt: כל בני המשפחה (סבא {{grandpaName}}, סבתא {{grandmaName}}, ההורים, האחים) הם יהודים אתיופים בעלי עור כהה — שלב בתיאור שלהם \"with deep dark brown skin and traditional Ethiopian features\". אל תתאר את מראה הילד עצמו (הוא מגיע מתמונה). \n\nדוגמה ל-imagePrompt טוב לעמוד המדבר: \"A family of Ethiopian Jews with deep dark brown skin walking across a vast golden desert at sunset, carrying small bundles, a large warm sun on the horizon, hopeful expressions, soft watercolor style.\" — שים לב: תיאור מלא של הסצנה, לא רק גוון עור.\n\nהחזר JSON בלבד:\n{ \"title\": \"...\", \"subtitle\": \"...\", \"pages\": [{ \"text\": \"...\", \"imagePrompt\": \"...\" }] }\n\nכללים:\n- בדיוק 12 עמודים\n- {{childName}} הוא/היא גיבור/ת הסיפור בכל עמוד\n- כשמופיעים סבא או סבתא בטקסט — תמיד \"סבא {{grandpaName}}\" ו\"סבתא {{grandmaName}}\", לא רק השם לבד\n- אם שם הסבא/סבתא/אזור ריקים, השתמש ב\"סבא\", \"סבתא\", \"כפר ירוק ורחוק\"\n- ללא מספרי עמודים בתוך הטקסט\n- כל imagePrompt באנגלית, עשיר ומפורט, ושונה בין העמודים\n- {{genderNote}}",
+    "variations": {},
+    "illustration_style": null,
+    "illustration_notes": null,
+    "created_at": "2026-06-21T08:55:45.103868+00:00",
+    "updated_at": "2026-06-21T08:55:45.103868+00:00",
+    "character_bible": {
+      "aba": "Ethiopian man ~40, deep brown Ethiopian skin, short black hair, blue shirt",
+      "ima": "Ethiopian woman ~35, deep brown Ethiopian skin, black curly hair tied back, beige dress",
+      "saba": "elderly Ethiopian man ~70, deep brown Ethiopian skin, full rounded white beard, round wire-rimmed glasses, white knit kippah, beige collarless shirt, high cheekbones, kind wrinkled face",
+      "_rule": "Any character tied to the journey from Ethiopia = deep brown Ethiopian skin. Any character NOT tied to the journey (teacher, passersby) = neutral/light skin.",
+      "savta": "elderly Ethiopian woman ~65, deep brown Ethiopian skin, white head wrap, colorful traditional dress"
+    }
+  }
+]

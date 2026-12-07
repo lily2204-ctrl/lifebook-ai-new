@@ -1,0 +1,674 @@
+
+==============================================================================
+EDITOR PROMPT — age 2 (buildEditorPrompt, verbatim)
+==============================================================================
+
+את עורכת לשון של ספרי ילדים. קיבלת סיפור מוכן. **הסיפור כתוב בעברית — זו השפה שאת עורכת בה, ואת מחזירה אותו באותה שפה.**
+
+חוק 3 — איכות כתיבה. חל על הסיפור בכל שפה שבה הוא נכתב (כאן: עברית). כל סעיף הוא כשל בפני עצמו:
+1. בלי שגיאות כתיב ותחביר. קרא כל משפט שוב לפני שאתה מחזיר אותו.
+2. בלי תוויות רגש. אסור "הרגיש", "בשמחה", "בהתרגשות", "בהתלהבות", "בסקרנות", "מאושר", "נהנה", "נרגש", "שאג בהתרגשות" וכל צורה דומה. הרגש עולה מפעולה, מהגוף ומהדיבור — "נשמה עמוק", "הצמידה את ידיה לחזה", "אל תפחד, אני פה". לכתוב שילד שמח זה לספר; להראות מה הוא עשה זה לכתוב.
+3. בלי חזרתיות מגמתית: לא אותו מבנה משפט פעמיים, לא אותה פתיחה לשני עמודים, ולא שם הילד/ה בכל עמוד. בחלק מהעמודים "הוא"/"היא" או כלום.
+4. בלי קריאות של המספר. אסור "מה כיף...", "מה מחכה לו?", "איזה יום!". סימן קריאה או שאלה מותר רק בתוך דיבור של דמות, לא בקריינות.
+5. זמן עבר בכל הקריינות. הווה מותר רק בתוך דיבור.
+6. עלילה עם רצון, מכשול ופתרון. מה הילד/ה רוצה, מה מונע, איך נפתר. כל קו עלילה שנפתח — נסגר לפני סוף הספר.
+7. פרטים קונקרטיים והיגיון של ילד, וקצב שעובד בקריאה בקול.
+8. 15–30 מילים בכל עמוד — זה התקן לגיל 2. לא פחות ולא יותר.
+9. התאמת מין: הילד/ה זכר (בן). כל פועל, שם תואר וכינוי שמתייחס אליו/ה — באותו מין. כולל דיבור של הילד/ה על עצמו/ה ופנייה אליו/ה. דמויות משנה: כל דמות במין שלה, עקבי לאורך כל הספר.
+10. התאמה לגיל — מילים יומיומיות בלבד, משפטים קצרים מאוד. חזרה קצבית מותרת ואף רצויה.
+    משפט ממוצע עד 7 מילים, ומשפט אחד לא יעבור 10 מילים.
+    הכלל: כל מילה שילד/ה בגיל 2 לא היה/הייתה אומר/ת בעצמו/ה — אסורה, בכל שפה. דוגמאות אמיתיות מספר שנפסל (בעברית): "רידדה", "קרצה", "חותכן", "השחימו", "הזהיבו", "גבעולים", "התרופפה", "ניתר", "חרטום". במקומן: "לחצה את הבצק", "חתכה", "צורה לעוגיות", "נעשו חומות", "עשב", "השתחרר", "קפץ", "אף".
+11. כותרת וכותרת משנה: קצרות וחמות, כמו של ספר ילדים אמיתי, **עד 5 מילים כל אחת**. בלי נקודה אמצעית, בלי פסיקים, בלי רשימה ("עפיפון, כוכבים ועוגיות" — פסול), בלי מספרים. ברוח של "איתן והשועל הזהוב". שתיהן עומדות גם בכלל הגיל, ושתיהן בשפת הסיפור.
+12. בלי שום דבר שמרגיש "נכתב על ידי מכונה": לא כותרת-רשימה, לא סגירת מעגל מושלמת בכל עמוד, ולא ספירת מספרים שחוזרת לאורך הסיפור.
+13. מילות צליל — רק כאלה שכל ילד **בשפת הסיפור** מכיר. בעברית: "בום", "טיק-טק", "נם-נם", "הופ". **אסורה מילת צליל שמושאלת משפה אחרת** — בספר עברי אסור "קראק", "קראנץ'", "ווש", "בנג", שהן אנגלית באותיות עבריות. אם אין בשפת הסיפור צליל מוכר לאירוע — לתאר אותו במילים: "העוגייה נשברה לשניים", לא "קראק".
+
+התפקיד שלך: לתקן את הטקסט כך שיעמוד בחוק 3 — **בלי לשנות את העלילה**. אותם אירועים, אותו סדר, אותן דמויות, אותו סוף. את מתקנת ניסוח, תחביר, כתיב, תוויות רגש, חזרתיות, קריאות מספר, זמן, אורך והתאמת מין.
+
+בדקי במפורש, סעיף סעיף:
+- כל תווית רגש הוחלפה בפעולה, בגוף או בדיבור.
+- אין סימן קריאה או שאלה בקריינות — רק בדיבור.
+- אין שתי פתיחות עמוד זהות, ושם הילד/ה לא בכל עמוד.
+- כל עמוד 15–30 מילים.
+- **התאמת מין מול המין של הילד/ה (ילד)**: כל פועל, שם תואר וכינוי, כולל דיבור של הילד/ה על עצמו/ה ופנייה אליו/ה. ודאי גם שכל דמות משנה שומרת על המין שלה בכל הספר.
+- **התאמה לגיל 2** — מילים יומיומיות בלבד, משפטים קצרים מאוד. חזרה קצבית מותרת ואף רצויה. עברי על כל מילה ושאלי: האם ילד/ה בגיל 2 מבין/ה אותה? כל מילה שהתשובה עליה "לא" — החליפי במילה פשוטה שילד/ה בגיל הזה אומר/ת, **בלי לפגוע בסיפור**: אותו אירוע, אותה פעולה, רק במילים שהוא/היא מכיר/ה.
+  משפט ממוצע עד 7 מילים, ואף משפט לא יעבור 10. משפט ארוך — פצלי לשניים.
+- **הכותרת וכותרת המשנה**: כל אחת עד 5 מילים, חמה, בלי פסיק, בלי רשימה, בלי מספר, ובמילים שילד/ה בגיל 2 מבין/ה. אם קיבלת רשימה ("עפיפון, כוכבים ועוגיות") — כתבי אחרת. שתיהן מודפסות על הכריכה.
+- להוריד כל דבר שמרגיש "נכתב על ידי מכונה": כותרת-רשימה, סגירת מעגל מושלמת בכל עמוד, וספירת מספרים שחוזרת לאורך הסיפור.
+- **מילות צליל**: רק כאלה שכל ילד **בשפת הסיפור** מכיר (בעברית: בום, טיק-טק, נם-נם, הופ). מילת צליל מושאלת משפה אחרת — בספר עברי "קראק", "קראנץ'" — מוחלפת בצליל מוכר בשפת הסיפור, ואם אין כזה — מתוארת במילים ("העוגייה נשברה לשניים").
+
+אל תיגעי ב-imagePrompt, ב-outfit, ב-hands וב-coverMoment — הם באנגלית ואינם בתחום שלך. החזירי אותם כפי שהם, מילה במילה.
+
+הסיפור:
+{
+ "title": "איתן וזהבי",
+ "subtitle": "רוח בשדה",
+ "outfit": "A sky-blue long-sleeved shirt, moss-green overalls, and brown sneakers",
+ "coverMoment": "In an open field beneath a broad blue sky, the young storybook hero runs with a kite string in hand while a little golden fox cub bounds alongside and a red kite lifts just above the grass.",
+ "pages": [
+  {
+   "text": "מאחורי אבן קטנה זז זנב. איתן התכופף. גור שועלים הציץ אליו.\n\"אני זהבי.\"\nאיתן טפח על האדמה לידו. זהבי התיישב שם.",
+   "imagePrompt": "Medium shot at the edge of a field, with the young storybook hero crouching and patting a bare patch of ground. A little golden fox cub sits beside the patch, with a small stone behind him. A red kite and a wooden spool rest nearby.",
+   "outfit": "",
+   "hands": "patting the ground with one hand and resting the other on a knee"
+  },
+  {
+   "text": "בשדה הרחב היו רק שניהם. מעליהם נמתחו שמיים כחולים. איתן הצביע למעלה.\n\"אני רוצה שהעפיפון יגיע עד לשם.\"\nזהבי הרים את הראש.",
+   "imagePrompt": "Wide establishing shot of an open field beneath an expanse of blue sky. The young storybook hero points upward beside a red kite laid flat on the grass. A little golden fox cub looks up in the same direction.",
+   "outfit": "",
+   "hands": "pointing skyward with one hand and holding a wooden spool in the other"
+  },
+  {
+   "text": "הוא רץ עם החוט ביד. העפיפון נשאר על האדמה. זהבי רץ לידו. פתאום החוט נמתח. איתן עצר והסתכל אחורה.",
+   "imagePrompt": "Full-body shot from the side as the young storybook hero stops and looks back at a red kite lying in the grass. The string pulls tight toward a tall clump of grass, and a little golden fox cub is still mid-stride alongside.",
+   "outfit": "",
+   "hands": "gripping the wooden spool with both hands"
+  },
+  {
+   "text": "זנב העפיפון נתפס בעשב. זהבי דחף את העשב באף. איתן משך בזנב. הסרט האדום יצא. הוא כבר לא היה תקוע.",
+   "imagePrompt": "Medium shot at grass level as the young storybook hero kneels beside the red kite and pulls its ribbon tail free. A little golden fox cub presses the tall grass aside with his nose.",
+   "outfit": "",
+   "hands": "pulling the red ribbon free with one hand and bracing against the ground with the other"
+  },
+  {
+   "text": "רוח באה. זהבי רץ ראשון. איתן רץ אחריו עם החוט. העפיפון עלה מעל שניהם.\n\"תראה, זהבי! הוא כבר בשמיים!\"",
+   "imagePrompt": "Wide establishing shot across the field as the young storybook hero runs behind a little golden fox cub. The grass bends in the wind, and the kite string stretches diagonally to a red kite high against the blue sky.",
+   "outfit": "",
+   "hands": "holding the wooden spool in one hand and guiding the kite string with the other"
+  },
+  {
+   "text": "השמש ירדה מאחורי הגבעה. איתן גלגל את החוט. העפיפון ירד אל הדשא. זהבי חיכה לידו.\n\"בוא נעלה לראות כוכבים.\"",
+   "imagePrompt": "Full-body shot from the foot of a hill at sunset. The young storybook hero winds the string onto a wooden spool as the red kite settles on the grass next to a waiting little golden fox cub.",
+   "outfit": "",
+   "hands": "holding the spool in one hand and winding the string with the other"
+  },
+  {
+   "text": "על הגבעה כבר היה חושך. שניהם שכבו על הדשא. העפיפון נח לידם.\n\"אחד, שניים. רגע, שם יש עוד אחד.\"\nזהבי הזיז אוזן.",
+   "imagePrompt": "Wide establishing shot of a grassy hilltop under a clear night sky. The young storybook hero lies on his back beside a little golden fox cub and points at a star. The red kite rests on the grass beside them.",
+   "outfit": "",
+   "hands": "pointing at a star with one hand and resting the other on the grass"
+  },
+  {
+   "text": "איתן החזיק את זהבי צמוד ללחי. האוזן של זהבי דגדגה אותו. הוא לא זז.\n\"תודה, זהבי,\" לחש.",
+   "imagePrompt": "Close-up at grass level on the hilltop at night. The young storybook hero holds a little golden fox cub close while one fox ear brushes his cheek. A few stars show above them.",
+   "outfit": "",
+   "hands": "gently supporting the fox cub against his cheek"
+  },
+  {
+   "text": "בבית חיכה להם מטבח חם. איתן הניח את העפיפון ליד הדלת.\n\"נאפה עוגיות?\"\nזהבי דחף אליו קערה באף.",
+   "imagePrompt": "Full-body shot from inside a warmly lit kitchen. The young storybook hero sets the red kite beside the door. A little golden fox cub nudges a mixing bowl across a low wooden bench toward him.",
+   "outfit": "",
+   "hands": "setting the red kite down beside the door"
+  },
+  {
+   "text": "הבצק נדבק לאצבעות. איתן ניסה לנער אותו. זהבי דחף אליו כף עץ. איתן הוריד את הבצק מהאצבעות עם הכף.",
+   "imagePrompt": "Close-up of a kitchen work surface. The young storybook hero scrapes sticky dough from his fingers over a mixing bowl with a wooden spoon. A little golden fox cub watches with his chin just above the edge of the bench.",
+   "outfit": "",
+   "hands": "holding one hand over the bowl and scraping dough from its fingers with a wooden spoon"
+  },
+  {
+   "text": "מהבצק יצאו עיגולים קטנים. זהבי דחף את המגש על השולחן. אבא לקח אותו והכניס לתנור. איתן התיישב ליד זהבי.",
+   "imagePrompt": "Medium shot across the kitchen. Dad slides a baking tray of small dough rounds into the oven. At the kitchen table, the young storybook hero settles onto a bench next to a little golden fox cub.",
+   "outfit": "",
+   "hands": "resting on the bench for balance"
+  },
+  {
+   "text": "ריח עוגיות מילא את המטבח. אבא הביא צלחת לשולחן. איתן זז קצת על הספסל.\n\"יש פה מקום גם בשבילך.\"\nזהבי התקרב עד שנגע בו.",
+   "imagePrompt": "Medium shot from the end of the kitchen table as Dad sets down a plate of round cookies. The young storybook hero shifts along the wooden bench, and a little golden fox cub nestles against his side.",
+   "outfit": "",
+   "hands": "braced on the bench as he shifts sideways"
+  }
+ ]
+}
+
+החזירי את אותו JSON בדיוק, באותו מבנה, עם טקסט הסיפור מתוקן ובאותה שפה שקיבלת.
+
+==============================================================================
+FIX-WORDS PROMPT — age 2, REAL story as approved
+found: 3 hard, 1 ambiguous, 0 sound word(s)
+==============================================================================
+
+את עורכת לשון של ספרי ילדים. הסיפור כתוב בעברית וחוזר באותה שפה. זו משימה צרה אחת, לא עריכה.
+
+מילים שילד/ה בגיל 2 לא מבין/ה — להחליף:
+  עמוד 3: בעשב, העשב
+  עמוד 10: המגש
+
+מילים דו-משמעיות — להכריע לפי ההקשר בעמוד, ולהחליף **רק** אם זו המשמעות הקשה (למשל "קרצה עוגיות מן הבצק" — להחליף; "זהבי קרץ לו בעין" — להשאיר):
+  עמוד 0: טפח
+
+מה לעשות:
+- לטפל **רק** במילים שלמעלה. כל שאר הטקסט חוזר מילה במילה כפי שהוא: לא לשפר ניסוח, לא לקצר, לא להאריך, לא לשנות סדר, לא לשנות כותרת או כותרת משנה, לא לגעת בעלילה.
+- **כשמחליפים מילה קשה — מפשטים את כל המשפט, לא מחליפים מילה בתיאור ארוך.** זה הכלל המרכזי כאן.
+  לא טוב: "סליל" → "הקרטון שעליו היה החוט".
+  טוב: "הוא החזיק את החוט חזק בשתי ידיים".
+  המשפט אחרי ההחלפה צריך להישמע כמו משפט שילד/ה בגיל 2 אומר/ת, לא כמו הסבר.
+- מילים יומיומיות בלבד, משפטים קצרים מאוד. חזרה קצבית מותרת ואף רצויה.
+- **המילה שתבחרי נבדקת באותה בדיקה.** אסור להחליף מילה קשה במילה קשה אחרת: "רידדה" → "שיטחה" נפסל בדיוק כמו המקור. התחליף הוא מילה שילד/ה בגיל 2 משתמש/ת בה — "לחצה", "פתחה", "חתכה", "עשב", "קפץ", "אף".
+- אורך העמוד נשאר 15–30 מילים, ואף משפט לא עובר 10 מילים.
+- אל תיגעי ב-imagePrompt, ב-outfit, ב-hands וב-coverMoment. החזירי אותם מילה במילה.
+
+הסיפור:
+{
+ "title": "איתן וזהבי",
+ "subtitle": "רוח בשדה",
+ "outfit": "A sky-blue long-sleeved shirt, moss-green overalls, and brown sneakers",
+ "coverMoment": "In an open field beneath a broad blue sky, the young storybook hero runs with a kite string in hand while a little golden fox cub bounds alongside and a red kite lifts just above the grass.",
+ "pages": [
+  {
+   "text": "מאחורי אבן קטנה זז זנב. איתן התכופף. גור שועלים הציץ אליו.\n\"אני זהבי.\"\nאיתן טפח על האדמה לידו. זהבי התיישב שם.",
+   "imagePrompt": "Medium shot at the edge of a field, with the young storybook hero crouching and patting a bare patch of ground. A little golden fox cub sits beside the patch, with a small stone behind him. A red kite and a wooden spool rest nearby.",
+   "outfit": "",
+   "hands": "patting the ground with one hand and resting the other on a knee"
+  },
+  {
+   "text": "בשדה הרחב היו רק שניהם. מעליהם נמתחו שמיים כחולים. איתן הצביע למעלה.\n\"אני רוצה שהעפיפון יגיע עד לשם.\"\nזהבי הרים את הראש.",
+   "imagePrompt": "Wide establishing shot of an open field beneath an expanse of blue sky. The young storybook hero points upward beside a red kite laid flat on the grass. A little golden fox cub looks up in the same direction.",
+   "outfit": "",
+   "hands": "pointing skyward with one hand and holding a wooden spool in the other"
+  },
+  {
+   "text": "הוא רץ עם החוט ביד. העפיפון נשאר על האדמה. זהבי רץ לידו. פתאום החוט נמתח. איתן עצר והסתכל אחורה.",
+   "imagePrompt": "Full-body shot from the side as the young storybook hero stops and looks back at a red kite lying in the grass. The string pulls tight toward a tall clump of grass, and a little golden fox cub is still mid-stride alongside.",
+   "outfit": "",
+   "hands": "gripping the wooden spool with both hands"
+  },
+  {
+   "text": "זנב העפיפון נתפס בעשב. זהבי דחף את העשב באף. איתן משך בזנב. הסרט האדום יצא. הוא כבר לא היה תקוע.",
+   "imagePrompt": "Medium shot at grass level as the young storybook hero kneels beside the red kite and pulls its ribbon tail free. A little golden fox cub presses the tall grass aside with his nose.",
+   "outfit": "",
+   "hands": "pulling the red ribbon free with one hand and bracing against the ground with the other"
+  },
+  {
+   "text": "רוח באה. זהבי רץ ראשון. איתן רץ אחריו עם החוט. העפיפון עלה מעל שניהם.\n\"תראה, זהבי! הוא כבר בשמיים!\"",
+   "imagePrompt": "Wide establishing shot across the field as the young storybook hero runs behind a little golden fox cub. The grass bends in the wind, and the kite string stretches diagonally to a red kite high against the blue sky.",
+   "outfit": "",
+   "hands": "holding the wooden spool in one hand and guiding the kite string with the other"
+  },
+  {
+   "text": "השמש ירדה מאחורי הגבעה. איתן גלגל את החוט. העפיפון ירד אל הדשא. זהבי חיכה לידו.\n\"בוא נעלה לראות כוכבים.\"",
+   "imagePrompt": "Full-body shot from the foot of a hill at sunset. The young storybook hero winds the string onto a wooden spool as the red kite settles on the grass next to a waiting little golden fox cub.",
+   "outfit": "",
+   "hands": "holding the spool in one hand and winding the string with the other"
+  },
+  {
+   "text": "על הגבעה כבר היה חושך. שניהם שכבו על הדשא. העפיפון נח לידם.\n\"אחד, שניים. רגע, שם יש עוד אחד.\"\nזהבי הזיז אוזן.",
+   "imagePrompt": "Wide establishing shot of a grassy hilltop under a clear night sky. The young storybook hero lies on his back beside a little golden fox cub and points at a star. The red kite rests on the grass beside them.",
+   "outfit": "",
+   "hands": "pointing at a star with one hand and resting the other on the grass"
+  },
+  {
+   "text": "איתן החזיק את זהבי צמוד ללחי. האוזן של זהבי דגדגה אותו. הוא לא זז.\n\"תודה, זהבי,\" לחש.",
+   "imagePrompt": "Close-up at grass level on the hilltop at night. The young storybook hero holds a little golden fox cub close while one fox ear brushes his cheek. A few stars show above them.",
+   "outfit": "",
+   "hands": "gently supporting the fox cub against his cheek"
+  },
+  {
+   "text": "בבית חיכה להם מטבח חם. איתן הניח את העפיפון ליד הדלת.\n\"נאפה עוגיות?\"\nזהבי דחף אליו קערה באף.",
+   "imagePrompt": "Full-body shot from inside a warmly lit kitchen. The young storybook hero sets the red kite beside the door. A little golden fox cub nudges a mixing bowl across a low wooden bench toward him.",
+   "outfit": "",
+   "hands": "setting the red kite down beside the door"
+  },
+  {
+   "text": "הבצק נדבק לאצבעות. איתן ניסה לנער אותו. זהבי דחף אליו כף עץ. איתן הוריד את הבצק מהאצבעות עם הכף.",
+   "imagePrompt": "Close-up of a kitchen work surface. The young storybook hero scrapes sticky dough from his fingers over a mixing bowl with a wooden spoon. A little golden fox cub watches with his chin just above the edge of the bench.",
+   "outfit": "",
+   "hands": "holding one hand over the bowl and scraping dough from its fingers with a wooden spoon"
+  },
+  {
+   "text": "מהבצק יצאו עיגולים קטנים. זהבי דחף את המגש על השולחן. אבא לקח אותו והכניס לתנור. איתן התיישב ליד זהבי.",
+   "imagePrompt": "Medium shot across the kitchen. Dad slides a baking tray of small dough rounds into the oven. At the kitchen table, the young storybook hero settles onto a bench next to a little golden fox cub.",
+   "outfit": "",
+   "hands": "resting on the bench for balance"
+  },
+  {
+   "text": "ריח עוגיות מילא את המטבח. אבא הביא צלחת לשולחן. איתן זז קצת על הספסל.\n\"יש פה מקום גם בשבילך.\"\nזהבי התקרב עד שנגע בו.",
+   "imagePrompt": "Medium shot from the end of the kitchen table as Dad sets down a plate of round cookies. The young storybook hero shifts along the wooden bench, and a little golden fox cub nestles against his side.",
+   "outfit": "",
+   "hands": "braced on the bench as he shifts sideways"
+  }
+ ]
+}
+
+החזירי את אותו JSON בדיוק, באותו מבנה.
+
+==============================================================================
+FIX-WORDS PROMPT — age 2, SYNTHETIC (one hard word spliced into page 1 on purpose, to show the instruction's shape)
+found: 3 hard, 1 ambiguous
+==============================================================================
+
+את עורכת לשון של ספרי ילדים. הסיפור כתוב בעברית וחוזר באותה שפה. זו משימה צרה אחת, לא עריכה.
+
+מילים שילד/ה בגיל 2 לא מבין/ה — להחליף:
+  עמוד 3: בעשב, העשב
+  עמוד 10: המגש
+
+מילים דו-משמעיות — להכריע לפי ההקשר בעמוד, ולהחליף **רק** אם זו המשמעות הקשה (למשל "קרצה עוגיות מן הבצק" — להחליף; "זהבי קרץ לו בעין" — להשאיר):
+  עמוד 0: טפח
+
+מה לעשות:
+- לטפל **רק** במילים שלמעלה. כל שאר הטקסט חוזר מילה במילה כפי שהוא: לא לשפר ניסוח, לא לקצר, לא להאריך, לא לשנות סדר, לא לשנות כותרת או כותרת משנה, לא לגעת בעלילה.
+- **כשמחליפים מילה קשה — מפשטים את כל המשפט, לא מחליפים מילה בתיאור ארוך.** זה הכלל המרכזי כאן.
+  לא טוב: "סליל" → "הקרטון שעליו היה החוט".
+  טוב: "הוא החזיק את החוט חזק בשתי ידיים".
+  המשפט אחרי ההחלפה צריך להישמע כמו משפט שילד/ה בגיל 2 אומר/ת, לא כמו הסבר.
+- מילים יומיומיות בלבד, משפטים קצרים מאוד. חזרה קצבית מותרת ואף רצויה.
+- **המילה שתבחרי נבדקת באותה בדיקה.** אסור להחליף מילה קשה במילה קשה אחרת: "רידדה" → "שיטחה" נפסל בדיוק כמו המקור. התחליף הוא מילה שילד/ה בגיל 2 משתמש/ת בה — "לחצה", "פתחה", "חתכה", "עשב", "קפץ", "אף".
+- אורך העמוד נשאר 15–30 מילים, ואף משפט לא עובר 10 מילים.
+- אל תיגעי ב-imagePrompt, ב-outfit, ב-hands וב-coverMoment. החזירי אותם מילה במילה.
+
+הסיפור:
+{
+ "title": "איתן וזהבי",
+ "subtitle": "רוח בשדה",
+ "outfit": "A sky-blue long-sleeved shirt, moss-green overalls, and brown sneakers",
+ "coverMoment": "In an open field beneath a broad blue sky, the young storybook hero runs with a kite string in hand while a little golden fox cub bounds alongside and a red kite lifts just above the grass.",
+ "pages": [
+  {
+   "text": "מאחורי אבן קטנה זז זנב. איתן התכופף. גור שועלים הציץ אליו.\n\"אני זהבי.\"\nאיתן טפח על האדמה לידו. זהבי התיישב שם. הוא היה צריך להתמודד עם זה.",
+   "imagePrompt": "Medium shot at the edge of a field, with the young storybook hero crouching and patting a bare patch of ground. A little golden fox cub sits beside the patch, with a small stone behind him. A red kite and a wooden spool rest nearby.",
+   "outfit": "",
+   "hands": "patting the ground with one hand and resting the other on a knee"
+  },
+  {
+   "text": "בשדה הרחב היו רק שניהם. מעליהם נמתחו שמיים כחולים. איתן הצביע למעלה.\n\"אני רוצה שהעפיפון יגיע עד לשם.\"\nזהבי הרים את הראש.",
+   "imagePrompt": "Wide establishing shot of an open field beneath an expanse of blue sky. The young storybook hero points upward beside a red kite laid flat on the grass. A little golden fox cub looks up in the same direction.",
+   "outfit": "",
+   "hands": "pointing skyward with one hand and holding a wooden spool in the other"
+  },
+  {
+   "text": "הוא רץ עם החוט ביד. העפיפון נשאר על האדמה. זהבי רץ לידו. פתאום החוט נמתח. איתן עצר והסתכל אחורה.",
+   "imagePrompt": "Full-body shot from the side as the young storybook hero stops and looks back at a red kite lying in the grass. The string pulls tight toward a tall clump of grass, and a little golden fox cub is still mid-stride alongside.",
+   "outfit": "",
+   "hands": "gripping the wooden spool with both hands"
+  },
+  {
+   "text": "זנב העפיפון נתפס בעשב. זהבי דחף את העשב באף. איתן משך בזנב. הסרט האדום יצא. הוא כבר לא היה תקוע.",
+   "imagePrompt": "Medium shot at grass level as the young storybook hero kneels beside the red kite and pulls its ribbon tail free. A little golden fox cub presses the tall grass aside with his nose.",
+   "outfit": "",
+   "hands": "pulling the red ribbon free with one hand and bracing against the ground with the other"
+  },
+  {
+   "text": "רוח באה. זהבי רץ ראשון. איתן רץ אחריו עם החוט. העפיפון עלה מעל שניהם.\n\"תראה, זהבי! הוא כבר בשמיים!\"",
+   "imagePrompt": "Wide establishing shot across the field as the young storybook hero runs behind a little golden fox cub. The grass bends in the wind, and the kite string stretches diagonally to a red kite high against the blue sky.",
+   "outfit": "",
+   "hands": "holding the wooden spool in one hand and guiding the kite string with the other"
+  },
+  {
+   "text": "השמש ירדה מאחורי הגבעה. איתן גלגל את החוט. העפיפון ירד אל הדשא. זהבי חיכה לידו.\n\"בוא נעלה לראות כוכבים.\"",
+   "imagePrompt": "Full-body shot from the foot of a hill at sunset. The young storybook hero winds the string onto a wooden spool as the red kite settles on the grass next to a waiting little golden fox cub.",
+   "outfit": "",
+   "hands": "holding the spool in one hand and winding the string with the other"
+  },
+  {
+   "text": "על הגבעה כבר היה חושך. שניהם שכבו על הדשא. העפיפון נח לידם.\n\"אחד, שניים. רגע, שם יש עוד אחד.\"\nזהבי הזיז אוזן.",
+   "imagePrompt": "Wide establishing shot of a grassy hilltop under a clear night sky. The young storybook hero lies on his back beside a little golden fox cub and points at a star. The red kite rests on the grass beside them.",
+   "outfit": "",
+   "hands": "pointing at a star with one hand and resting the other on the grass"
+  },
+  {
+   "text": "איתן החזיק את זהבי צמוד ללחי. האוזן של זהבי דגדגה אותו. הוא לא זז.\n\"תודה, זהבי,\" לחש.",
+   "imagePrompt": "Close-up at grass level on the hilltop at night. The young storybook hero holds a little golden fox cub close while one fox ear brushes his cheek. A few stars show above them.",
+   "outfit": "",
+   "hands": "gently supporting the fox cub against his cheek"
+  },
+  {
+   "text": "בבית חיכה להם מטבח חם. איתן הניח את העפיפון ליד הדלת.\n\"נאפה עוגיות?\"\nזהבי דחף אליו קערה באף.",
+   "imagePrompt": "Full-body shot from inside a warmly lit kitchen. The young storybook hero sets the red kite beside the door. A little golden fox cub nudges a mixing bowl across a low wooden bench toward him.",
+   "outfit": "",
+   "hands": "setting the red kite down beside the door"
+  },
+  {
+   "text": "הבצק נדבק לאצבעות. איתן ניסה לנער אותו. זהבי דחף אליו כף עץ. איתן הוריד את הבצק מהאצבעות עם הכף.",
+   "imagePrompt": "Close-up of a kitchen work surface. The young storybook hero scrapes sticky dough from his fingers over a mixing bowl with a wooden spoon. A little golden fox cub watches with his chin just above the edge of the bench.",
+   "outfit": "",
+   "hands": "holding one hand over the bowl and scraping dough from its fingers with a wooden spoon"
+  },
+  {
+   "text": "מהבצק יצאו עיגולים קטנים. זהבי דחף את המגש על השולחן. אבא לקח אותו והכניס לתנור. איתן התיישב ליד זהבי.",
+   "imagePrompt": "Medium shot across the kitchen. Dad slides a baking tray of small dough rounds into the oven. At the kitchen table, the young storybook hero settles onto a bench next to a little golden fox cub.",
+   "outfit": "",
+   "hands": "resting on the bench for balance"
+  },
+  {
+   "text": "ריח עוגיות מילא את המטבח. אבא הביא צלחת לשולחן. איתן זז קצת על הספסל.\n\"יש פה מקום גם בשבילך.\"\nזהבי התקרב עד שנגע בו.",
+   "imagePrompt": "Medium shot from the end of the kitchen table as Dad sets down a plate of round cookies. The young storybook hero shifts along the wooden bench, and a little golden fox cub nestles against his side.",
+   "outfit": "",
+   "hands": "braced on the bench as he shifts sideways"
+  }
+ ]
+}
+
+החזירי את אותו JSON בדיוק, באותו מבנה.
+
+==============================================================================
+EDITOR PROMPT — age 4 (buildEditorPrompt, verbatim)
+==============================================================================
+
+את עורכת לשון של ספרי ילדים. קיבלת סיפור מוכן. **הסיפור כתוב בעברית — זו השפה שאת עורכת בה, ואת מחזירה אותו באותה שפה.**
+
+חוק 3 — איכות כתיבה. חל על הסיפור בכל שפה שבה הוא נכתב (כאן: עברית). כל סעיף הוא כשל בפני עצמו:
+1. בלי שגיאות כתיב ותחביר. קרא כל משפט שוב לפני שאתה מחזיר אותו.
+2. בלי תוויות רגש. אסור "הרגיש", "בשמחה", "בהתרגשות", "בהתלהבות", "בסקרנות", "מאושר", "נהנה", "נרגש", "שאג בהתרגשות" וכל צורה דומה. הרגש עולה מפעולה, מהגוף ומהדיבור — "נשמה עמוק", "הצמידה את ידיה לחזה", "אל תפחד, אני פה". לכתוב שילד שמח זה לספר; להראות מה הוא עשה זה לכתוב.
+3. בלי חזרתיות מגמתית: לא אותו מבנה משפט פעמיים, לא אותה פתיחה לשני עמודים, ולא שם הילד/ה בכל עמוד. בחלק מהעמודים "הוא"/"היא" או כלום.
+4. בלי קריאות של המספר. אסור "מה כיף...", "מה מחכה לו?", "איזה יום!". סימן קריאה או שאלה מותר רק בתוך דיבור של דמות, לא בקריינות.
+5. זמן עבר בכל הקריינות. הווה מותר רק בתוך דיבור.
+6. עלילה עם רצון, מכשול ופתרון. מה הילד/ה רוצה, מה מונע, איך נפתר. כל קו עלילה שנפתח — נסגר לפני סוף הספר.
+7. פרטים קונקרטיים והיגיון של ילד, וקצב שעובד בקריאה בקול.
+8. 25–45 מילים בכל עמוד — זה התקן לגיל 4. לא פחות ולא יותר.
+9. התאמת מין: הילד/ה זכר (בן). כל פועל, שם תואר וכינוי שמתייחס אליו/ה — באותו מין. כולל דיבור של הילד/ה על עצמו/ה ופנייה אליו/ה. דמויות משנה: כל דמות במין שלה, עקבי לאורך כל הספר.
+10. התאמה לגיל — מילים מוכרות, משפטים קצרים. לכל היותר מילה חדשה אחת בעמוד, ורק אם ההקשר באותו עמוד מסביר אותה.
+    משפט ממוצע עד 10 מילים, ומשפט אחד לא יעבור 14 מילים.
+    הכלל: כל מילה שילד/ה בגיל 4 לא היה/הייתה אומר/ת בעצמו/ה — אסורה, בכל שפה. דוגמאות אמיתיות מספר שנפסל (בעברית): "רידדה", "קרצה", "חותכן", "השחימו", "הזהיבו", "גבעולים", "התרופפה", "ניתר", "חרטום". במקומן: "לחצה את הבצק", "חתכה", "צורה לעוגיות", "נעשו חומות", "עשב", "השתחרר", "קפץ", "אף".
+11. כותרת וכותרת משנה: קצרות וחמות, כמו של ספר ילדים אמיתי, **עד 5 מילים כל אחת**. בלי נקודה אמצעית, בלי פסיקים, בלי רשימה ("עפיפון, כוכבים ועוגיות" — פסול), בלי מספרים. ברוח של "איתן והשועל הזהוב". שתיהן עומדות גם בכלל הגיל, ושתיהן בשפת הסיפור.
+12. בלי שום דבר שמרגיש "נכתב על ידי מכונה": לא כותרת-רשימה, לא סגירת מעגל מושלמת בכל עמוד, ולא ספירת מספרים שחוזרת לאורך הסיפור.
+13. מילות צליל — רק כאלה שכל ילד **בשפת הסיפור** מכיר. בעברית: "בום", "טיק-טק", "נם-נם", "הופ". **אסורה מילת צליל שמושאלת משפה אחרת** — בספר עברי אסור "קראק", "קראנץ'", "ווש", "בנג", שהן אנגלית באותיות עבריות. אם אין בשפת הסיפור צליל מוכר לאירוע — לתאר אותו במילים: "העוגייה נשברה לשניים", לא "קראק".
+
+התפקיד שלך: לתקן את הטקסט כך שיעמוד בחוק 3 — **בלי לשנות את העלילה**. אותם אירועים, אותו סדר, אותן דמויות, אותו סוף. את מתקנת ניסוח, תחביר, כתיב, תוויות רגש, חזרתיות, קריאות מספר, זמן, אורך והתאמת מין.
+
+בדקי במפורש, סעיף סעיף:
+- כל תווית רגש הוחלפה בפעולה, בגוף או בדיבור.
+- אין סימן קריאה או שאלה בקריינות — רק בדיבור.
+- אין שתי פתיחות עמוד זהות, ושם הילד/ה לא בכל עמוד.
+- כל עמוד 25–45 מילים.
+- **התאמת מין מול המין של הילד/ה (ילד)**: כל פועל, שם תואר וכינוי, כולל דיבור של הילד/ה על עצמו/ה ופנייה אליו/ה. ודאי גם שכל דמות משנה שומרת על המין שלה בכל הספר.
+- **התאמה לגיל 4** — מילים מוכרות, משפטים קצרים. לכל היותר מילה חדשה אחת בעמוד, ורק אם ההקשר באותו עמוד מסביר אותה. עברי על כל מילה ושאלי: האם ילד/ה בגיל 4 מבין/ה אותה? כל מילה שהתשובה עליה "לא" — החליפי במילה פשוטה שילד/ה בגיל הזה אומר/ת, **בלי לפגוע בסיפור**: אותו אירוע, אותה פעולה, רק במילים שהוא/היא מכיר/ה.
+  משפט ממוצע עד 10 מילים, ואף משפט לא יעבור 14. משפט ארוך — פצלי לשניים.
+- **הכותרת וכותרת המשנה**: כל אחת עד 5 מילים, חמה, בלי פסיק, בלי רשימה, בלי מספר, ובמילים שילד/ה בגיל 4 מבין/ה. אם קיבלת רשימה ("עפיפון, כוכבים ועוגיות") — כתבי אחרת. שתיהן מודפסות על הכריכה.
+- להוריד כל דבר שמרגיש "נכתב על ידי מכונה": כותרת-רשימה, סגירת מעגל מושלמת בכל עמוד, וספירת מספרים שחוזרת לאורך הסיפור.
+- **מילות צליל**: רק כאלה שכל ילד **בשפת הסיפור** מכיר (בעברית: בום, טיק-טק, נם-נם, הופ). מילת צליל מושאלת משפה אחרת — בספר עברי "קראק", "קראנץ'" — מוחלפת בצליל מוכר בשפת הסיפור, ואם אין כזה — מתוארת במילים ("העוגייה נשברה לשניים").
+
+אל תיגעי ב-imagePrompt, ב-outfit, ב-hands וב-coverMoment — הם באנגלית ואינם בתחום שלך. החזירי אותם כפי שהם, מילה במילה.
+
+הסיפור:
+{
+ "title": "איתן והשועל הקטן",
+ "subtitle": "חבר עם זנב",
+ "outfit": "A soft blue long-sleeve shirt, tan trousers, and brown lace-up shoes",
+ "coverMoment": "In an open field beneath a broad blue sky, the young storybook hero holds the line of a red kite while a small golden fox cub pounces on its shadow in the grass.",
+ "pages": [
+  {
+   "text": "בקצה השדה זז העשב ליד הנעל של איתן. מתחת לעלים ישב גור שועלים קטן. קצה הזנב שלו היה בצבע של דבש. ״אני אקרא לך זהבי,״ אמר איתן והושיט יד.",
+   "imagePrompt": "Wide establishing shot of the edge of a grassy field under a blue sky. The young storybook hero crouches beside a leafy bush and reaches toward a small fox cub with a honey-colored tail tip. A red kite lies in the grass nearby.",
+   "outfit": "",
+   "hands": "with one hand extended toward the cub and the other braced on one knee"
+  },
+  {
+   "text": "האף הקר של זהבי נגע לו באצבע. איתן זז קצת ופינה לו מקום. העפיפון האדום היה מונח על ברכיו. ״רוצה להעיף אותו איתי?״ הזנב של זהבי דפק על העשב.",
+   "imagePrompt": "Full-body shot of the young storybook hero sitting in the grass with a red kite across his knees. A small golden fox cub touches an offered finger with its nose, its tail brushing the grass.",
+   "outfit": "",
+   "hands": "with one finger offered to the cub and the other hand steadying the kite"
+  },
+  {
+   "text": "מן העשב הוא הרים את העפיפון מעל הראש ורץ לאורך השיחים. זהבי רץ לידו. ברגע שאיתן שחרר את העפיפון, הוא נפל על העשב. ״אולי הוא כבד מדי,״ אמר והרים אותו בשתי ידיים.",
+   "imagePrompt": "Full-body shot from beside a row of tall bushes. The young storybook hero bends to pick up a red kite from the grass. Its line lies slack, and the small golden fox cub has stopped beside the kite.",
+   "outfit": "",
+   "hands": "gripping both sides of the fallen kite"
+  },
+  {
+   "text": "זהבי דחף את האף בין השיחים ויצא מהצד השני. שם העשב התכופף כולו לאותו כיוון. איתן עבר אחריו, והרוח הרימה קצה אחד של העפיפון. ״כאן הוא לא כבד,״ אמר.",
+   "imagePrompt": "Wide establishing shot from the open side of a hedge. The young storybook hero steps through a low gap behind a small golden fox cub. Grass bends across the field, and the wind lifts one corner of the red kite.",
+   "outfit": "",
+   "hands": "holding the lower edges of the kite as the wind catches one corner"
+  },
+  {
+   "text": "הפעם העפיפון עלה מעל השדה. החוט החליק בין האצבעות, עד שאיתן תפס אותו חזק. זהבי קפץ על הצל של העפיפון, אבל הצל ברח לו על העשב. מעליהם היו רק שמיים כחולים.",
+   "imagePrompt": "Wide establishing shot across the open field, with a red kite high in the broad blue sky. The young storybook hero holds the taut line while a small golden fox cub leaps toward the moving kite shadow in the grass.",
+   "outfit": "",
+   "hands": "holding the reel in one hand and gripping the taut line with the other"
+  },
+  {
+   "text": "כשהשמש ירדה, הופיע כוכב מעל הגבעה. ״בוא נראה אם יש עוד,״ אמר איתן. הוא משך בחוט עד שהעפיפון ירד אליו. זהבי חיכה ליד השביל, ומשם הם עלו יחד עם העפיפון.",
+   "imagePrompt": "Full-body shot from the side of a hill path at dusk. The young storybook hero walks uphill carrying the red kite, with a small golden fox cub close beside him. A single star shines above the hill.",
+   "outfit": "",
+   "hands": "carrying the kite at one side and holding the reel in the other hand"
+  },
+  {
+   "text": "על ראש הגבעה שכבו שניהם על הגב. איתן הצביע לשמיים. ״אחד, שניים, שלושה. רגע, אחד התחבא לך מאחורי האוזן.״ כשהגור הזיז את האוזן, הכוכב הופיע שוב.",
+   "imagePrompt": "Wide establishing shot from behind the crest of the hill at night. The young storybook hero and a small golden fox cub lie side by side on their backs. The hero points toward a star just above the cub's ear. The red kite rests nearby.",
+   "outfit": "",
+   "hands": "with one hand pointing at a star and the other resting in the grass"
+  },
+  {
+   "text": "זהבי התגלגל אליו בלי לקום. איתן הרים אותו בשתי ידיים וקירב אותו אל הלחי. השפם של הגור דגדג אותו. ״תודה שמצאת את הרוח,״ לחש איתן. למטה דלק האור בחלון המטבח.",
+   "imagePrompt": "Close-up on the dark hillside as the young storybook hero cradles a small golden fox cub close to his cheek and whispers to it. A warm kitchen window glows far below in the background.",
+   "outfit": "",
+   "hands": "gently supporting the fox cub close to his cheek"
+  },
+  {
+   "text": "בבית נשען העפיפון על הקיר ליד הדלת. זהבי הלך אחרי איתן למטבח החם. אמא כבר שמה קערה עם בצק על השולחן. ״אפשר להכין עוגייה עם אוזניים?״ שאל איתן ומשך אליו את הקערה.",
+   "imagePrompt": "Medium shot across a warm kitchen table. The young storybook hero pulls a bowl of cookie dough closer. His mother stands beside the table, and a small golden fox cub peers up from beside a chair. The red kite rests against the wall by the doorway.",
+   "outfit": "",
+   "hands": "pulling the dough bowl closer by its rim"
+  },
+  {
+   "text": "הוא לחץ על כדור בצק עד שנעשה שטוח. אחר כך הוסיף לו שתי אוזניים קטנות. זהבי הטה את הראש והרים אוזן אחת. איתן קיפל קצת את אחת מאוזני הבצק.",
+   "imagePrompt": "Medium shot at table height in the kitchen. The young storybook hero bends one dough ear on a fox-shaped cookie on a baking tray. At the edge of the frame, a small golden fox cub tilts its head with one ear raised.",
+   "outfit": "",
+   "hands": "bending one dough ear with two fingers and steadying the tray with the other hand"
+  },
+  {
+   "text": "אמא הכניסה את העוגיות לתנור. איתן התיישב על כיסא והניח את הידיים על הברכיים. זהבי שם את הסנטר על הנעל שלו. עד שאמא הוציאה את העוגיות, המטבח כבר התמלא בריח מתוק.",
+   "imagePrompt": "Full-body shot in the kitchen, with the young storybook hero seated on a low chair and a small golden fox cub resting its chin on his shoe. In the background, his mother lifts the tray of cookies out of the oven.",
+   "outfit": "",
+   "hands": "resting on his knees"
+  },
+  {
+   "text": "כשהעוגיות כבר לא היו חמות, איתן הרים את העוגייה עם האוזניים. ״זה אתה,״ אמר והחזיק אותה ליד זהבי. אחר כך נגס באוזן של העוגייה. זהבי הזיז את שלו והתגלגל על הגב.",
+   "imagePrompt": "Medium shot at floor level in the warm kitchen. The young storybook hero sits beside a small golden fox cub that has rolled onto its back. He holds a fox-shaped cookie with one ear bitten off and catches the crumbs in his open palm.",
+   "outfit": "",
+   "hands": "holding the bitten cookie in one hand and catching crumbs in the other"
+  }
+ ]
+}
+
+החזירי את אותו JSON בדיוק, באותו מבנה, עם טקסט הסיפור מתוקן ובאותה שפה שקיבלת.
+
+==============================================================================
+FIX-WORDS PROMPT — age 4, REAL story as approved
+found: 1 hard, 0 ambiguous, 0 sound word(s)
+==============================================================================
+
+את עורכת לשון של ספרי ילדים. הסיפור כתוב בעברית וחוזר באותה שפה. זו משימה צרה אחת, לא עריכה.
+
+מילים שילד/ה בגיל 4 לא מבין/ה — להחליף:
+  עמוד 10: הסנטר
+
+מה לעשות:
+- לטפל **רק** במילים שלמעלה. כל שאר הטקסט חוזר מילה במילה כפי שהוא: לא לשפר ניסוח, לא לקצר, לא להאריך, לא לשנות סדר, לא לשנות כותרת או כותרת משנה, לא לגעת בעלילה.
+- **כשמחליפים מילה קשה — מפשטים את כל המשפט, לא מחליפים מילה בתיאור ארוך.** זה הכלל המרכזי כאן.
+  לא טוב: "סליל" → "הקרטון שעליו היה החוט".
+  טוב: "הוא החזיק את החוט חזק בשתי ידיים".
+  המשפט אחרי ההחלפה צריך להישמע כמו משפט שילד/ה בגיל 4 אומר/ת, לא כמו הסבר.
+- מילים מוכרות, משפטים קצרים. לכל היותר מילה חדשה אחת בעמוד, ורק אם ההקשר באותו עמוד מסביר אותה.
+- **המילה שתבחרי נבדקת באותה בדיקה.** אסור להחליף מילה קשה במילה קשה אחרת: "רידדה" → "שיטחה" נפסל בדיוק כמו המקור. התחליף הוא מילה שילד/ה בגיל 4 משתמש/ת בה — "לחצה", "פתחה", "חתכה", "עשב", "קפץ", "אף".
+- אורך העמוד נשאר 25–45 מילים, ואף משפט לא עובר 14 מילים.
+- אל תיגעי ב-imagePrompt, ב-outfit, ב-hands וב-coverMoment. החזירי אותם מילה במילה.
+
+הסיפור:
+{
+ "title": "איתן והשועל הקטן",
+ "subtitle": "חבר עם זנב",
+ "outfit": "A soft blue long-sleeve shirt, tan trousers, and brown lace-up shoes",
+ "coverMoment": "In an open field beneath a broad blue sky, the young storybook hero holds the line of a red kite while a small golden fox cub pounces on its shadow in the grass.",
+ "pages": [
+  {
+   "text": "בקצה השדה זז העשב ליד הנעל של איתן. מתחת לעלים ישב גור שועלים קטן. קצה הזנב שלו היה בצבע של דבש. ״אני אקרא לך זהבי,״ אמר איתן והושיט יד.",
+   "imagePrompt": "Wide establishing shot of the edge of a grassy field under a blue sky. The young storybook hero crouches beside a leafy bush and reaches toward a small fox cub with a honey-colored tail tip. A red kite lies in the grass nearby.",
+   "outfit": "",
+   "hands": "with one hand extended toward the cub and the other braced on one knee"
+  },
+  {
+   "text": "האף הקר של זהבי נגע לו באצבע. איתן זז קצת ופינה לו מקום. העפיפון האדום היה מונח על ברכיו. ״רוצה להעיף אותו איתי?״ הזנב של זהבי דפק על העשב.",
+   "imagePrompt": "Full-body shot of the young storybook hero sitting in the grass with a red kite across his knees. A small golden fox cub touches an offered finger with its nose, its tail brushing the grass.",
+   "outfit": "",
+   "hands": "with one finger offered to the cub and the other hand steadying the kite"
+  },
+  {
+   "text": "מן העשב הוא הרים את העפיפון מעל הראש ורץ לאורך השיחים. זהבי רץ לידו. ברגע שאיתן שחרר את העפיפון, הוא נפל על העשב. ״אולי הוא כבד מדי,״ אמר והרים אותו בשתי ידיים.",
+   "imagePrompt": "Full-body shot from beside a row of tall bushes. The young storybook hero bends to pick up a red kite from the grass. Its line lies slack, and the small golden fox cub has stopped beside the kite.",
+   "outfit": "",
+   "hands": "gripping both sides of the fallen kite"
+  },
+  {
+   "text": "זהבי דחף את האף בין השיחים ויצא מהצד השני. שם העשב התכופף כולו לאותו כיוון. איתן עבר אחריו, והרוח הרימה קצה אחד של העפיפון. ״כאן הוא לא כבד,״ אמר.",
+   "imagePrompt": "Wide establishing shot from the open side of a hedge. The young storybook hero steps through a low gap behind a small golden fox cub. Grass bends across the field, and the wind lifts one corner of the red kite.",
+   "outfit": "",
+   "hands": "holding the lower edges of the kite as the wind catches one corner"
+  },
+  {
+   "text": "הפעם העפיפון עלה מעל השדה. החוט החליק בין האצבעות, עד שאיתן תפס אותו חזק. זהבי קפץ על הצל של העפיפון, אבל הצל ברח לו על העשב. מעליהם היו רק שמיים כחולים.",
+   "imagePrompt": "Wide establishing shot across the open field, with a red kite high in the broad blue sky. The young storybook hero holds the taut line while a small golden fox cub leaps toward the moving kite shadow in the grass.",
+   "outfit": "",
+   "hands": "holding the reel in one hand and gripping the taut line with the other"
+  },
+  {
+   "text": "כשהשמש ירדה, הופיע כוכב מעל הגבעה. ״בוא נראה אם יש עוד,״ אמר איתן. הוא משך בחוט עד שהעפיפון ירד אליו. זהבי חיכה ליד השביל, ומשם הם עלו יחד עם העפיפון.",
+   "imagePrompt": "Full-body shot from the side of a hill path at dusk. The young storybook hero walks uphill carrying the red kite, with a small golden fox cub close beside him. A single star shines above the hill.",
+   "outfit": "",
+   "hands": "carrying the kite at one side and holding the reel in the other hand"
+  },
+  {
+   "text": "על ראש הגבעה שכבו שניהם על הגב. איתן הצביע לשמיים. ״אחד, שניים, שלושה. רגע, אחד התחבא לך מאחורי האוזן.״ כשהגור הזיז את האוזן, הכוכב הופיע שוב.",
+   "imagePrompt": "Wide establishing shot from behind the crest of the hill at night. The young storybook hero and a small golden fox cub lie side by side on their backs. The hero points toward a star just above the cub's ear. The red kite rests nearby.",
+   "outfit": "",
+   "hands": "with one hand pointing at a star and the other resting in the grass"
+  },
+  {
+   "text": "זהבי התגלגל אליו בלי לקום. איתן הרים אותו בשתי ידיים וקירב אותו אל הלחי. השפם של הגור דגדג אותו. ״תודה שמצאת את הרוח,״ לחש איתן. למטה דלק האור בחלון המטבח.",
+   "imagePrompt": "Close-up on the dark hillside as the young storybook hero cradles a small golden fox cub close to his cheek and whispers to it. A warm kitchen window glows far below in the background.",
+   "outfit": "",
+   "hands": "gently supporting the fox cub close to his cheek"
+  },
+  {
+   "text": "בבית נשען העפיפון על הקיר ליד הדלת. זהבי הלך אחרי איתן למטבח החם. אמא כבר שמה קערה עם בצק על השולחן. ״אפשר להכין עוגייה עם אוזניים?״ שאל איתן ומשך אליו את הקערה.",
+   "imagePrompt": "Medium shot across a warm kitchen table. The young storybook hero pulls a bowl of cookie dough closer. His mother stands beside the table, and a small golden fox cub peers up from beside a chair. The red kite rests against the wall by the doorway.",
+   "outfit": "",
+   "hands": "pulling the dough bowl closer by its rim"
+  },
+  {
+   "text": "הוא לחץ על כדור בצק עד שנעשה שטוח. אחר כך הוסיף לו שתי אוזניים קטנות. זהבי הטה את הראש והרים אוזן אחת. איתן קיפל קצת את אחת מאוזני הבצק.",
+   "imagePrompt": "Medium shot at table height in the kitchen. The young storybook hero bends one dough ear on a fox-shaped cookie on a baking tray. At the edge of the frame, a small golden fox cub tilts its head with one ear raised.",
+   "outfit": "",
+   "hands": "bending one dough ear with two fingers and steadying the tray with the other hand"
+  },
+  {
+   "text": "אמא הכניסה את העוגיות לתנור. איתן התיישב על כיסא והניח את הידיים על הברכיים. זהבי שם את הסנטר על הנעל שלו. עד שאמא הוציאה את העוגיות, המטבח כבר התמלא בריח מתוק.",
+   "imagePrompt": "Full-body shot in the kitchen, with the young storybook hero seated on a low chair and a small golden fox cub resting its chin on his shoe. In the background, his mother lifts the tray of cookies out of the oven.",
+   "outfit": "",
+   "hands": "resting on his knees"
+  },
+  {
+   "text": "כשהעוגיות כבר לא היו חמות, איתן הרים את העוגייה עם האוזניים. ״זה אתה,״ אמר והחזיק אותה ליד זהבי. אחר כך נגס באוזן של העוגייה. זהבי הזיז את שלו והתגלגל על הגב.",
+   "imagePrompt": "Medium shot at floor level in the warm kitchen. The young storybook hero sits beside a small golden fox cub that has rolled onto its back. He holds a fox-shaped cookie with one ear bitten off and catches the crumbs in his open palm.",
+   "outfit": "",
+   "hands": "holding the bitten cookie in one hand and catching crumbs in the other"
+  }
+ ]
+}
+
+החזירי את אותו JSON בדיוק, באותו מבנה.
+
+==============================================================================
+FIX-WORDS PROMPT — age 4, SYNTHETIC (one hard word spliced into page 1 on purpose, to show the instruction's shape)
+found: 1 hard, 0 ambiguous
+==============================================================================
+
+את עורכת לשון של ספרי ילדים. הסיפור כתוב בעברית וחוזר באותה שפה. זו משימה צרה אחת, לא עריכה.
+
+מילים שילד/ה בגיל 4 לא מבין/ה — להחליף:
+  עמוד 10: הסנטר
+
+מה לעשות:
+- לטפל **רק** במילים שלמעלה. כל שאר הטקסט חוזר מילה במילה כפי שהוא: לא לשפר ניסוח, לא לקצר, לא להאריך, לא לשנות סדר, לא לשנות כותרת או כותרת משנה, לא לגעת בעלילה.
+- **כשמחליפים מילה קשה — מפשטים את כל המשפט, לא מחליפים מילה בתיאור ארוך.** זה הכלל המרכזי כאן.
+  לא טוב: "סליל" → "הקרטון שעליו היה החוט".
+  טוב: "הוא החזיק את החוט חזק בשתי ידיים".
+  המשפט אחרי ההחלפה צריך להישמע כמו משפט שילד/ה בגיל 4 אומר/ת, לא כמו הסבר.
+- מילים מוכרות, משפטים קצרים. לכל היותר מילה חדשה אחת בעמוד, ורק אם ההקשר באותו עמוד מסביר אותה.
+- **המילה שתבחרי נבדקת באותה בדיקה.** אסור להחליף מילה קשה במילה קשה אחרת: "רידדה" → "שיטחה" נפסל בדיוק כמו המקור. התחליף הוא מילה שילד/ה בגיל 4 משתמש/ת בה — "לחצה", "פתחה", "חתכה", "עשב", "קפץ", "אף".
+- אורך העמוד נשאר 25–45 מילים, ואף משפט לא עובר 14 מילים.
+- אל תיגעי ב-imagePrompt, ב-outfit, ב-hands וב-coverMoment. החזירי אותם מילה במילה.
+
+הסיפור:
+{
+ "title": "איתן והשועל הקטן",
+ "subtitle": "חבר עם זנב",
+ "outfit": "A soft blue long-sleeve shirt, tan trousers, and brown lace-up shoes",
+ "coverMoment": "In an open field beneath a broad blue sky, the young storybook hero holds the line of a red kite while a small golden fox cub pounces on its shadow in the grass.",
+ "pages": [
+  {
+   "text": "בקצה השדה זז העשב ליד הנעל של איתן. מתחת לעלים ישב גור שועלים קטן. קצה הזנב שלו היה בצבע של דבש. ״אני אקרא לך זהבי,״ אמר איתן והושיט יד. הוא היה צריך להתמודד עם זה.",
+   "imagePrompt": "Wide establishing shot of the edge of a grassy field under a blue sky. The young storybook hero crouches beside a leafy bush and reaches toward a small fox cub with a honey-colored tail tip. A red kite lies in the grass nearby.",
+   "outfit": "",
+   "hands": "with one hand extended toward the cub and the other braced on one knee"
+  },
+  {
+   "text": "האף הקר של זהבי נגע לו באצבע. איתן זז קצת ופינה לו מקום. העפיפון האדום היה מונח על ברכיו. ״רוצה להעיף אותו איתי?״ הזנב של זהבי דפק על העשב.",
+   "imagePrompt": "Full-body shot of the young storybook hero sitting in the grass with a red kite across his knees. A small golden fox cub touches an offered finger with its nose, its tail brushing the grass.",
+   "outfit": "",
+   "hands": "with one finger offered to the cub and the other hand steadying the kite"
+  },
+  {
+   "text": "מן העשב הוא הרים את העפיפון מעל הראש ורץ לאורך השיחים. זהבי רץ לידו. ברגע שאיתן שחרר את העפיפון, הוא נפל על העשב. ״אולי הוא כבד מדי,״ אמר והרים אותו בשתי ידיים.",
+   "imagePrompt": "Full-body shot from beside a row of tall bushes. The young storybook hero bends to pick up a red kite from the grass. Its line lies slack, and the small golden fox cub has stopped beside the kite.",
+   "outfit": "",
+   "hands": "gripping both sides of the fallen kite"
+  },
+  {
+   "text": "זהבי דחף את האף בין השיחים ויצא מהצד השני. שם העשב התכופף כולו לאותו כיוון. איתן עבר אחריו, והרוח הרימה קצה אחד של העפיפון. ״כאן הוא לא כבד,״ אמר.",
+   "imagePrompt": "Wide establishing shot from the open side of a hedge. The young storybook hero steps through a low gap behind a small golden fox cub. Grass bends across the field, and the wind lifts one corner of the red kite.",
+   "outfit": "",
+   "hands": "holding the lower edges of the kite as the wind catches one corner"
+  },
+  {
+   "text": "הפעם העפיפון עלה מעל השדה. החוט החליק בין האצבעות, עד שאיתן תפס אותו חזק. זהבי קפץ על הצל של העפיפון, אבל הצל ברח לו על העשב. מעליהם היו רק שמיים כחולים.",
+   "imagePrompt": "Wide establishing shot across the open field, with a red kite high in the broad blue sky. The young storybook hero holds the taut line while a small golden fox cub leaps toward the moving kite shadow in the grass.",
+   "outfit": "",
+   "hands": "holding the reel in one hand and gripping the taut line with the other"
+  },
+  {
+   "text": "כשהשמש ירדה, הופיע כוכב מעל הגבעה. ״בוא נראה אם יש עוד,״ אמר איתן. הוא משך בחוט עד שהעפיפון ירד אליו. זהבי חיכה ליד השביל, ומשם הם עלו יחד עם העפיפון.",
+   "imagePrompt": "Full-body shot from the side of a hill path at dusk. The young storybook hero walks uphill carrying the red kite, with a small golden fox cub close beside him. A single star shines above the hill.",
+   "outfit": "",
+   "hands": "carrying the kite at one side and holding the reel in the other hand"
+  },
+  {
+   "text": "על ראש הגבעה שכבו שניהם על הגב. איתן הצביע לשמיים. ״אחד, שניים, שלושה. רגע, אחד התחבא לך מאחורי האוזן.״ כשהגור הזיז את האוזן, הכוכב הופיע שוב.",
+   "imagePrompt": "Wide establishing shot from behind the crest of the hill at night. The young storybook hero and a small golden fox cub lie side by side on their backs. The hero points toward a star just above the cub's ear. The red kite rests nearby.",
+   "outfit": "",
+   "hands": "with one hand pointing at a star and the other resting in the grass"
+  },
+  {
+   "text": "זהבי התגלגל אליו בלי לקום. איתן הרים אותו בשתי ידיים וקירב אותו אל הלחי. השפם של הגור דגדג אותו. ״תודה שמצאת את הרוח,״ לחש איתן. למטה דלק האור בחלון המטבח.",
+   "imagePrompt": "Close-up on the dark hillside as the young storybook hero cradles a small golden fox cub close to his cheek and whispers to it. A warm kitchen window glows far below in the background.",
+   "outfit": "",
+   "hands": "gently supporting the fox cub close to his cheek"
+  },
+  {
+   "text": "בבית נשען העפיפון על הקיר ליד הדלת. זהבי הלך אחרי איתן למטבח החם. אמא כבר שמה קערה עם בצק על השולחן. ״אפשר להכין עוגייה עם אוזניים?״ שאל איתן ומשך אליו את הקערה.",
+   "imagePrompt": "Medium shot across a warm kitchen table. The young storybook hero pulls a bowl of cookie dough closer. His mother stands beside the table, and a small golden fox cub peers up from beside a chair. The red kite rests against the wall by the doorway.",
+   "outfit": "",
+   "hands": "pulling the dough bowl closer by its rim"
+  },
+  {
+   "text": "הוא לחץ על כדור בצק עד שנעשה שטוח. אחר כך הוסיף לו שתי אוזניים קטנות. זהבי הטה את הראש והרים אוזן אחת. איתן קיפל קצת את אחת מאוזני הבצק.",
+   "imagePrompt": "Medium shot at table height in the kitchen. The young storybook hero bends one dough ear on a fox-shaped cookie on a baking tray. At the edge of the frame, a small golden fox cub tilts its head with one ear raised.",
+   "outfit": "",
+   "hands": "bending one dough ear with two fingers and steadying the tray with the other hand"
+  },
+  {
+   "text": "אמא הכניסה את העוגיות לתנור. איתן התיישב על כיסא והניח את הידיים על הברכיים. זהבי שם את הסנטר על הנעל שלו. עד שאמא הוציאה את העוגיות, המטבח כבר התמלא בריח מתוק.",
+   "imagePrompt": "Full-body shot in the kitchen, with the young storybook hero seated on a low chair and a small golden fox cub resting its chin on his shoe. In the background, his mother lifts the tray of cookies out of the oven.",
+   "outfit": "",
+   "hands": "resting on his knees"
+  },
+  {
+   "text": "כשהעוגיות כבר לא היו חמות, איתן הרים את העוגייה עם האוזניים. ״זה אתה,״ אמר והחזיק אותה ליד זהבי. אחר כך נגס באוזן של העוגייה. זהבי הזיז את שלו והתגלגל על הגב.",
+   "imagePrompt": "Medium shot at floor level in the warm kitchen. The young storybook hero sits beside a small golden fox cub that has rolled onto its back. He holds a fox-shaped cookie with one ear bitten off and catches the crumbs in his open palm.",
+   "outfit": "",
+   "hands": "holding the bitten cookie in one hand and catching crumbs in the other"
+  }
+ ]
+}
+
+החזירי את אותו JSON בדיוק, באותו מבנה.
