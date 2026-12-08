@@ -21,6 +21,12 @@ import {
   law4Standard, law4Rules, measureLaw4, parseScenePlan, parsePagePlan,
   castLookSentence, formatPlan, shouldWarnAboutSinglePlace,
 } from "./law4.js";
+// The skeleton draw (owner ruling 2026-12-08). Imported, never re-typed, for the
+// same reason as law 3 and law 4: tools/dump-variety.mjs proves the lists and the
+// memory by importing this very file.
+import {
+  drawVariety, varietyRules, parseVarietyEcho, measureVariety, formatVariety,
+} from "./variety.js";
 // Law 1.3 — the appearance filter. Imported for the same reason law 3 is: the
 // test imports this file, so the rule proved by the test is the rule that runs.
 // protectAppearance is law 4's half of the deal: a secondary character's look,
@@ -772,6 +778,38 @@ async function getBookLight(bookId) {
     .maybeSingle();
   if (error) throw error;
   return dbRowToBook(data);
+}
+
+// The memory behind "do not draw the same skeleton twice in a row" (owner
+// ruling 2026-12-08: it lives in the DATABASE, not in a local file, because the
+// engine will move back to a server).
+//
+// It reads the draw out of generated_book with a JSON selector, so the big
+// column is never pulled over the wire — the same reason getBookLight exists.
+// The draw is stored inside generated_book beside law3Record rather than in a
+// column of its own: a new column needs a migration in the Supabase dashboard,
+// and a memory that only works after somebody clicks something is a memory that
+// will be missing on the first book after the move.
+//
+// Failure returns an empty memory and says so. A draw with no memory is still a
+// draw — it just cannot avoid the last few books — and that is far better than
+// failing a customer's book over a variety nicety.
+async function recentVarietyDraws(limit = 6) {
+  try {
+    const { data, error } = await supabase
+      .from("books")
+      .select("book_id, created_at, generated_book->varietyDraw")
+      .order("created_at", { ascending: false })
+      .limit(limit * 4); // most rows have no draw yet; over-fetch, then filter
+    if (error) throw error;
+    return (data || [])
+      .map(r => r.varietyDraw)
+      .filter(d => d && typeof d === "object")
+      .slice(0, limit);
+  } catch (e) {
+    console.warn(`variety: could not read recent draws (${e.message}) — drawing without memory`);
+    return [];
+  }
 }
 
 async function updateBook(bookId, patch) {
@@ -2535,6 +2573,12 @@ async function runBookGeneration(bookId, opts = {}) {
       // this book", which is the case for every template book.
       let law4 = null;
       let law4SinglePlace = false;
+      // The skeleton draw, declared out here for the same reason as law4: STEP 2
+      // draws it, the prompt carries it, and it is stored with the story so the
+      // NEXT book can exclude what this one was dealt. Null means no draw was
+      // made for this book — a template book, or a re-run where STEP 2 is
+      // skipped because the story already exists.
+      let variety = null;
       // Law 3's final verdict, declared out here on purpose. STEP 2's own catch
       // (search "STEP 2 FAILED") replaces the story with an ENGLISH PLACEHOLDER
       // book and carries on to illustrate it, so a `throw` raised inside the
@@ -2615,7 +2659,19 @@ async function runBookGeneration(bookId, opts = {}) {
             console.warn(`generate-full [${bookId}]: ⚠️ law 4 — the story idea may be asking for ONE place (${spHint.join(", ")}), and the variety standard is STILL ON. Re-run with singlePlaceRequested:true to waive it. Not inferred on purpose.`);
           }
           console.log(`generate-full [${bookId}]: law 4 standard — ${law4.label}${law4SinglePlace ? " · מקום אחד לפי בקשת הלקוח" : ""}`);
-          storyPrompt = `You are a premium personalized children's book writer.\n\n${writingRules}\n\nChild name: ${sanitizeBrandTerms(childName)}\nChild age: ${childAge}\nChild gender: ${childGender}\nStory direction: ${sanitizeBrandTerms(storyIdea)}\nIllustration style: ${safeStyle}\n${law3SampleBlock(bookLanguage)}\nReturn ONLY JSON:\n{\n  "title": "string",\n  "subtitle": "string",\n  "outfit": "string",\n  "coverMoment": "string",\n  "scenePlan": {\n    "places": [ { "id": "string", "name": "string", "look": "string" } ],\n    "cast":   [ { "id": "string", "nameInStory": "string", "look": "string", "role": "string" } ],\n    "plot":   { "goal": "string", "obstacle": "string", "twist": "string", "ending": "string" }\n  },\n  "pages": [\n    {\n      "text": "string",\n      "imagePrompt": "string",\n      "outfit": "string",\n      "hands": "string",\n      "place": "string",\n      "sceneChange": "string",\n      "situation": "string",\n      "characters": ["string"],\n      "wow": false,\n      "humour": false,\n      "warmth": false\n    }\n  ]\n}\n\nRules:\n- Exactly 12 story pages\n- The child must clearly be the hero\n- imagePrompt describes the SCENE ONLY — the action, the place, the props, the other characters, and the camera framing. It must NEVER describe the hero's appearance: not hair, not eyes, not skin, not face, not age, not build, not identifying marks, and never a claim such as "the same face as the previous page". Clothing is the one thing that is not part of identity — it comes from the story, not from the photograph — and it has its own fields, so keep it out of imagePrompt too. The hero's identity comes from the reference photograph at illustration time, not from your words — appearance words compete with the photograph and make the child drift into a different child. Refer to the hero only as "the young storybook hero" (for a boy) or "the young storybook heroine" (for a girl) — never "the child", "boy", or "girl", and never a real person or a photograph.\n- Each imagePrompt must be written FROM THAT PAGE'S OWN TEXT. Name the specific action happening in that page's sentences, the place it happens, every object and prop the text mentions, and every other character present (animals, friends, family) — named the way the cast list names them and NOT described again. Their looks are spliced into every page they appear on from the cast list, by the engine; a second description written here can only contradict the first one. If an imagePrompt could be swapped with another page's imagePrompt without anyone noticing, it is wrong — rewrite it.\n${HANDS_FIELD_RULE}\n${OUTFIT_FIELD_RULE}\n- "coverMoment" is EXTRA and is NOT one of the twelve pages. Do not spend a page on it and do not shorten the story for it: the "pages" array must still contain exactly 12 entries, and coverMoment re-uses a moment that already happens on one of them. (Measured 2026-12-03: without this sentence the model returned 11 pages three attempts running, having quietly given the twelfth to the cover.) It is ONE single representative moment from the story, for the cover illustration. Write it exactly like an imagePrompt — action, place, props, other characters, camera framing, and what the hands are doing — with no clothing (the book outfit is added for you), and include the hero EXACTLY ONCE. It must be one scene, in one place, at one instant. Never a summary of the whole story, never two or three scenes combined, never a montage, collage, inset panels or vignettes. Choose the single image that would make a child want to open the book.\n- Vary the camera across the twelve pages. Begin every imagePrompt with exactly one of these framings: "Wide establishing shot", "Full-body shot", "Medium shot", or "Close-up". Across the twelve pages use "Wide establishing shot" at least three times, "Full-body shot" at least three times, and "Close-up" no more than twice. Choose the framing that the page's own moment calls for — a quiet bedtime page, a running page, and a group page must not be framed alike.\n- No page numbers inside text\n- No brand names\n- Do not mention copyrighted characters or logos\n- Language: ${bookLanguage === "en" ? "Write the ENTIRE story in English only." : HEBREW_LANGUAGE_RULE} Keep every field the illustrator reads always in English for image generation — imagePrompt, coverMoment, and the "outfit" and "hands" fields at both book and page level — ENTIRELY in English, including the names of animals and secondary characters. Never put a Hebrew word inside them. Refer to a secondary character by a plain English description ("the little fox", "her grandmother"), not by its Hebrew name: Hebrew letters inside an image instruction invite the illustrator to draw lettering, which is forbidden. The one exception is "nameInStory" in the cast list, which must be the name EXACTLY as the story text writes it, in the story's own language — the engine uses it to check that nobody in the words is missing from the pictures, and it is never sent to the illustrator.\n${law4Rules({ childAge, childName, standard: law4, singlePlaceRequested: law4SinglePlace })}`;
+
+          // ── The skeleton draw, wizard only ──────────────────────────────
+          // Drawn here, before the prompt is built, because the prompt carries
+          // it. The memory is read from the last few books so two books made in
+          // one sitting do not open in the same place with the same friend.
+          variety = drawVariety({ storyIdea, recent: await recentVarietyDraws() });
+          const standing = Object.entries(variety.standDown || {});
+          console.log(`generate-full [${bookId}]: הגרלת שלד — פתיחה=${variety.openingPlace || "ירדה"} · מכשול=${variety.obstacle} · תפנית=${variety.twist} · כותרת=${variety.titlePattern} · דמות=${variety.metName || "ירדה"}`);
+          for (const [field, why] of standing) {
+            console.log(`generate-full [${bookId}]: הגרלת שלד — ${field} לא הוגרל: ${why}`);
+          }
+
+          storyPrompt = `You are a premium personalized children's book writer.\n\n${writingRules}\n\nChild name: ${sanitizeBrandTerms(childName)}\nChild age: ${childAge}\nChild gender: ${childGender}\nStory direction: ${sanitizeBrandTerms(storyIdea)}\nIllustration style: ${safeStyle}\n${law3SampleBlock(bookLanguage)}\nReturn ONLY JSON:\n{\n  "title": "string",\n  "subtitle": "string",\n  "outfit": "string",\n  "coverMoment": "string",\n  "scenePlan": {\n    "places": [ { "id": "string", "name": "string", "look": "string" } ],\n    "cast":   [ { "id": "string", "nameInStory": "string", "look": "string", "role": "string" } ],\n    "plot":   { "goal": "string", "obstacle": "string", "twist": "string", "ending": "string" }\n  },\n  "pages": [\n    {\n      "text": "string",\n      "imagePrompt": "string",\n      "outfit": "string",\n      "hands": "string",\n      "place": "string",\n      "sceneChange": "string",\n      "situation": "string",\n      "characters": ["string"],\n      "wow": false,\n      "humour": false,\n      "warmth": false\n    }\n  ]\n}\n\nRules:\n- Exactly 12 story pages\n- The child must clearly be the hero\n- imagePrompt describes the SCENE ONLY — the action, the place, the props, the other characters, and the camera framing. It must NEVER describe the hero's appearance: not hair, not eyes, not skin, not face, not age, not build, not identifying marks, and never a claim such as "the same face as the previous page". Clothing is the one thing that is not part of identity — it comes from the story, not from the photograph — and it has its own fields, so keep it out of imagePrompt too. The hero's identity comes from the reference photograph at illustration time, not from your words — appearance words compete with the photograph and make the child drift into a different child. Refer to the hero only as "the young storybook hero" (for a boy) or "the young storybook heroine" (for a girl) — never "the child", "boy", or "girl", and never a real person or a photograph.\n- Each imagePrompt must be written FROM THAT PAGE'S OWN TEXT. Name the specific action happening in that page's sentences, the place it happens, every object and prop the text mentions, and every other character present (animals, friends, family) — named the way the cast list names them and NOT described again. Their looks are spliced into every page they appear on from the cast list, by the engine; a second description written here can only contradict the first one. If an imagePrompt could be swapped with another page's imagePrompt without anyone noticing, it is wrong — rewrite it.\n${HANDS_FIELD_RULE}\n${OUTFIT_FIELD_RULE}\n- "coverMoment" is EXTRA and is NOT one of the twelve pages. Do not spend a page on it and do not shorten the story for it: the "pages" array must still contain exactly 12 entries, and coverMoment re-uses a moment that already happens on one of them. (Measured 2026-12-03: without this sentence the model returned 11 pages three attempts running, having quietly given the twelfth to the cover.) It is ONE single representative moment from the story, for the cover illustration. Write it exactly like an imagePrompt — action, place, props, other characters, camera framing, and what the hands are doing — with no clothing (the book outfit is added for you), and include the hero EXACTLY ONCE. It must be one scene, in one place, at one instant. Never a summary of the whole story, never two or three scenes combined, never a montage, collage, inset panels or vignettes. Choose the single image that would make a child want to open the book.\n- Vary the camera across the twelve pages. Begin every imagePrompt with exactly one of these framings: "Wide establishing shot", "Full-body shot", "Medium shot", or "Close-up". Across the twelve pages use "Wide establishing shot" at least three times, "Full-body shot" at least three times, and "Close-up" no more than twice. Choose the framing that the page's own moment calls for — a quiet bedtime page, a running page, and a group page must not be framed alike.\n- No page numbers inside text\n- No brand names\n- Do not mention copyrighted characters or logos\n- Language: ${bookLanguage === "en" ? "Write the ENTIRE story in English only." : HEBREW_LANGUAGE_RULE} Keep every field the illustrator reads always in English for image generation — imagePrompt, coverMoment, and the "outfit" and "hands" fields at both book and page level — ENTIRELY in English, including the names of animals and secondary characters. Never put a Hebrew word inside them. Refer to a secondary character by a plain English description ("the little fox", "her grandmother"), not by its Hebrew name: Hebrew letters inside an image instruction invite the illustrator to draw lettering, which is forbidden. The one exception is "nameInStory" in the cast list, which must be the name EXACTLY as the story text writes it, in the story's own language — the engine uses it to check that nobody in the words is missing from the pictures, and it is never sent to the illustrator.\n${law4Rules({ childAge, childName, standard: law4, singlePlaceRequested: law4SinglePlace })}${varietyRules(variety, { childAge })}`;
         }
 
         // ── OpenAI call (identical for both modes) — up to 2 retries if <12 pages ──
@@ -2666,6 +2722,15 @@ async function runBookGeneration(bookId, opts = {}) {
             // appearance on purpose and the law 1.3 filter is what would delete
             // it. It is protected with sentinels at the point of use instead.
             scenePlan: parseScenePlan(data),
+            // The skeleton draw, stored FLAT (openingPlace, obstacle, twist,
+            // titlePattern, metName at the top level) because that is the shape
+            // recentVarietyDraws() reads back with `generated_book->varietyDraw`
+            // to build the next book's memory. The writer's echo rides along in
+            // a sub-key, where it cannot be mistaken for the draw itself: the
+            // memory must exclude what we DEALT, not what the model says it did.
+            // Null on a template book — no draw was made, and an empty object
+            // would read like a draw of nothing.
+            varietyDraw: variety ? { ...variety, echo: parseVarietyEcho(data) } : null,
             pages:    Array.isArray(data.pages)
               ? data.pages.slice(0, 12).map((p, i) => {
                   // The outfit and the hands arrive as their own fields and are
@@ -3035,6 +3100,14 @@ async function runBookGeneration(bookId, opts = {}) {
               // A debug write that fails must never cost a book.
               console.warn(`generate-full [${bookId}]: could not write the scene plan to disk — ${e.message}`);
             }
+          }
+
+          // The skeleton draw, reported next to the scene plan and never as a
+          // gate. Two of its five fields are measured in the text; the other
+          // three can only be checked against the writer's own echo, and a book
+          // must not be blocked on the model's word about itself.
+          if (variety) {
+            console.log(`generate-full [${bookId}]:\n${formatVariety(measureVariety(generatedBook, variety))}`);
           }
 
           const promptCheck = scoreImagePrompts(generatedBook.pages);
