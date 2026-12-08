@@ -251,8 +251,17 @@ const IDENTITY_RULE =
 // The hands clause is the half that does the work, and it has a counterpart in
 // the story prompt: the writing model must always say what the hands are doing,
 // so there is something for this rule to permit.
+//
+// Clarified 2026-12-08 by owner ruling, as part of the art-director stage. The
+// rule was always meant to forbid UNPLANNED additions, and it still does — but
+// read on its own, "contains ONLY what is described" invites an empty frame,
+// and the empty frame is the complaint the director stage exists to answer:
+// "the place is only a backdrop, there is no life in the background". So the
+// line between planned and invented is now said out loud. Nothing is permitted
+// here that was not permitted before: a background crowd written into the scene
+// has always been "described".
 const NO_EXTRAS =
-  " Closed scene: the illustration contains ONLY the characters, objects and setting described in the scene below. Do NOT invent or add any prop, food, sweets, snack, drink, toy, balloon, animal or extra character that the scene does not describe. The child's hands hold nothing except what the scene explicitly names.";
+  " Closed scene: the illustration contains ONLY the characters, objects and setting described in the scene below. Do NOT invent or add any prop, food, sweets, snack, drink, toy, balloon, animal or extra character that the scene does not describe. The child's hands hold nothing except what the scene explicitly names. This forbids INVENTION, not richness: everything the scene below does describe — including people, children or animals in the background and the detail of the place — must be drawn, fully and with life. A described world is required; an undescribed addition is forbidden.";
 
 // ── One style for every face in the frame ───────────────────────────────────
 // Owner ruling 2026-12-08, after the two test books. The finding was NOT what
