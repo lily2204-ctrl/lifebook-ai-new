@@ -254,6 +254,59 @@ const IDENTITY_RULE =
 const NO_EXTRAS =
   " Closed scene: the illustration contains ONLY the characters, objects and setting described in the scene below. Do NOT invent or add any prop, food, sweets, snack, drink, toy, balloon, animal or extra character that the scene does not describe. The child's hands hold nothing except what the scene explicitly names.";
 
+// ── One style for every face in the frame ───────────────────────────────────
+// Owner ruling 2026-12-08, after the two test books. The finding was NOT what
+// was expected: the split is not confined to close-ups. In book 411e67a3 it is
+// visible on pages 2, 5, 8, 10 and 11 and in book 40ab126a on 6, 7 and 11 —
+// the mother rendered as full Pixar (huge eyes, tiny nose, smoothed face) while
+// the hero's face is rendered far more realistically, the two of them side by
+// side at the same distance from the camera.
+//
+// The cause is structural, which is why no camera rule can fix it: the hero's
+// face comes from images.edit on a PHOTOGRAPH, every other face comes from the
+// style words alone. Nothing in any prompt ever said the two must meet. And the
+// declared framing does not predict it — page 10 of 411e67a3 was declared
+// "Wide establishing shot" and rendered with a large near-photographic face,
+// while page 3 of 40ab126a was declared "Close-up" and rendered as a
+// consistent-style two-shot. Limiting close-ups would have missed it entirely.
+//
+// TWO DIRECTIONS, by owner ruling, because the fix is not "make the hero less
+// real" — it is "one rendering level per frame", and which level depends on the
+// style the customer bought:
+//   - drawn styles      → the hero is drawn at the OTHERS' level of stylisation;
+//   - "בדיוק כמו בתמונה" → the others are rendered at the HERO'S level of realism.
+// The second direction matters as much as the first: in the realistic style a
+// Pixar mother standing beside a lifelike child is the identical defect with
+// the sign flipped.
+//
+// This is NOT a relaxation of law 1. It is the scandi ruling of 2026-12-02 —
+// "the style decides how the face is drawn; the reference decides which child
+// it is" — generalised from one style to all five, exactly as it is written in
+// LIFEBOOK_SPEC.md §1א. Identity is still required in full; it is measured in
+// the FEATURES (face shape, eye shape and colour, hair, skin tone, apparent
+// age, permanent marks), not in the level of photographic realism.
+const STYLE_UNIFORMITY_DRAWN =
+  " ONE single drawing style for every face in the frame. Draw the hero's face at exactly the same" +
+  " level of stylisation as every other character in the illustration — the same degree of" +
+  " simplification, the same shading, the same eye rendering, the same skin treatment. The hero's" +
+  " face must never be more photographic, more realistically lit or more finely detailed than the" +
+  " faces beside it; a parent and a child standing together must look as though one artist drew" +
+  " both. The reference photograph decides WHICH child this is — face shape, eye shape and colour," +
+  " hair colour, texture, length and style, skin tone, apparent age, and permanent identifying" +
+  " marks such as freckles, dimples, glasses or a mole — and within this drawing style the child" +
+  " must still be recognised immediately as that child. The style decides HOW the face is drawn;" +
+  " the reference decides WHICH child it is. Identity lives in the features, not in the level of" +
+  " realism.";
+
+const STYLE_UNIFORMITY_REAL =
+  " ONE single level of realism for every face in the frame. Every other character — parent," +
+  " sibling, friend, teacher, neighbour — is rendered with the same lifelike, true-to-life detail" +
+  " as the hero: real skin, real hair texture, natural human eye size and facial proportions," +
+  " lit by the same light. No character beside the hero may be drawn as a stylised or cartoon" +
+  " figure with enlarged eyes, a shrunken nose or a smoothed face. The hero is the only one whose" +
+  " likeness comes from the reference photograph; everyone else is invented — but invented at the" +
+  " same level of realism, so that one artist appears to have rendered the whole frame.";
+
 // STYLE_LOCK strings — approved by the owner's eye, 2026-12-02, against the
 // reference photo and the fictional stand-in at 1024×1536. Do not soften or
 // change. Each entry is the STYLE ONLY; the shared rules above are appended.
@@ -371,7 +424,11 @@ function buildStyleLock(illustrationStyleKey) {
   const raw = (illustrationStyleKey || "").toLowerCase().trim();
   const key = STYLE_NAME_MAP[raw] || raw;
   const style = STYLE_LOCK[key] || STYLE_LOCK.watercolor;
-  return `${style}${NO_TEXT}${IDENTITY_RULE}${NO_EXTRAS}`;
+  // The uniformity rule branches on the ONLY style where the realism is the
+  // product. An unknown key falls back to watercolor above, so it correctly
+  // lands in the drawn branch here too.
+  const uniformity = key === "truetophoto" ? STYLE_UNIFORMITY_REAL : STYLE_UNIFORMITY_DRAWN;
+  return `${style}${NO_TEXT}${IDENTITY_RULE}${NO_EXTRAS}${uniformity}`;
 }
 
 // Replace words that tend to trigger the safety filter on child images
