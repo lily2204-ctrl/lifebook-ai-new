@@ -395,10 +395,6 @@ async function pollBook() {
       }
 
       // Update steps
-      // characterDNA, not characterPromptCore — see the same fix in preview.js:
-      // law 1.3 stopped the server writing characterPromptCore on 2026-12-02, so
-      // this test was permanently false and froze the tracker on step 1.
-      var hasChar   = !!(b.characterReference && b.characterReference.characterDNA);
       var hasStory  = !!(b.generatedBook && b.generatedBook.pages && b.generatedBook.pages.length > 0);
       var hasImgs   = !!(b.fullImages && b.fullImages.filter(Boolean).length >= 1);
       var hasCover  = !!b.coverImage;
@@ -423,7 +419,13 @@ async function pollBook() {
       // Inference fallback. Note it cannot distinguish writing from editing —
       // that is precisely the blind spot the endpoint above exists to fix — so
       // it reports the pair as step 2 rather than guessing between them.
-      else if (!hasChar)  setStep(1, "Analyzing photo...", 12);
+      //
+      // There is no "analyzing" rung here any more. The photo-analysis step was
+      // deleted on 2026-12-07 (it produced no verdict and nothing read it), so
+      // the first thing that ever lands in the DB is the story. The old first
+      // rung tested characterReference.characterDNA — a field nothing writes
+      // now — which would have frozen the tracker on step 1 for the whole wait,
+      // the exact bug fixed in 7b1de27. The first thing we wait for is the story.
       else if (!hasStory) setStep(2, "Writing " + (b.childName||"your child") + "'s story...", 32);
       else if (!hasImgs)  setStep(4, "Illustrating the first pages...", 60);
       else if (!hasCover) setStep(4, (typeof i18nT === "function" ? i18nT("stepCover") : "יוצרים את הכריכה..."), 78);

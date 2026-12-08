@@ -472,8 +472,20 @@ function splitSentences(text) {
 // Note what this rule is NOT about: grammatical ambiguity. In that very line
 // אמא is feminine and הוא is masculine, so no Hebrew speaker could mis-assign
 // it. The rule is about a three-year-old listener, who has to carry a subject
-// across a full stop and past somebody else to get there. That makes it CHEAPER
-// to check than ambiguity, not dearer: gender never enters it.
+// across a full stop and past somebody else to get there.
+//
+// But gender DOES decide one thing — whether the pronoun can be the child at
+// all, and therefore whether the rule is even in play. (Added 2026-12-07 after a
+// real false positive, see below.) The failure is "the text returns to the child
+// by pronoun instead of by name". If the pronoun's grammatical gender does not
+// match the child's, it CANNOT be the child, so there is nothing to return to:
+// the sentence is simply still talking about the character who just acted, which
+// is correct writing. For a masculine hero, "היא" is never him.
+// The line that proved it, from the music test book: "ליד הדלת ישבה מיה. היא
+// דפקה במקל..." — נועם is a boy, "היא" is מיה continuing to act, and the gate
+// blocked a correct book. Blocking that is not strictness, it is a bug.
+// This is certainty, not a heuristic, which is the only reason it may silence a
+// blocking gate: Hebrew third-person singular pronouns are gendered absolutely.
 //
 // Why this can block, when so much else here cannot. It reads prose, but it
 // reads it the one safe way this project has established: an exact search for a
@@ -503,36 +515,64 @@ function splitSentences(text) {
 // Silence and "passed" must never look the same.
 const LEADING_PRONOUN = /^(?:הוא|היא)(?![א-ת])/;
 
-function measurePronounClarity(pages, childName, cast) {
+// Strict, and deliberately NOT measureGender's `want`, which defaults to 'm'
+// for anything it does not recognise. A default is not a certainty, and this
+// gate blocks. Unrecognised gender returns null and the check stands down.
+function heroPronounGender(childGender) {
+  const g = String(childGender || '').trim().toLowerCase();
+  if (/^(בן|boy|male|זכר)$/.test(g)) return 'm';
+  if (/^(בת|girl|female|נקבה)$/.test(g)) return 'f';
+  return null;
+}
+
+function measurePronounClarity(pages, childName, cast, childGender) {
   const child = String(childName || '').trim();
+  const heroGender = heroPronounGender(childGender);
   // The child is never a legitimate cast entry (law 4 fails the book for it),
   // but if a writer sneaks one in, dropping it here keeps this check from
   // treating the hero as "another character".
   const names = (cast || [])
     .map(c => String(c?.nameInStory || '').trim())
     .filter(n => n.length > 1 && n !== child);
-  if (!names.length || !child) {
-    return { ran: false, hits: [], tested: 0, names };
+  // No cast, no child's name, or no certain hero gender — all three leave the
+  // check unable to decide, and all three must look like "did not run", never
+  // like "passed".
+  if (!names.length || !child || !heroGender) {
+    return {
+      ran: false, hits: [], tested: 0, names, heroGender,
+      why: !heroGender ? 'אין מין ודאי לגיבור' : (!child ? 'אין שם לילד' : 'אין רשימת דמויות'),
+      otherGender: [],
+    };
   }
+  const heroPronoun = heroGender === 'm' ? 'הוא' : 'היא';
   const hits = [];
+  // Flagged nowhere, but counted and printed: the sentences the gate looked at
+  // and let through on gender alone. Without this the fix is invisible and the
+  // next reader cannot tell a correct pass from a blind one.
+  const otherGender = [];
   let tested = 0;
   pages.forEach((p, i) => {
     const sentences = splitSentences(p.text);
     for (let k = 1; k < sentences.length; k++) {
       const cur = sentences[k];
       if (!LEADING_PRONOUN.test(cur)) continue;
-      tested++;
+      const pronoun = cur.match(LEADING_PRONOUN)[0];
       const prev = sentences[k - 1];
       const others = names.filter(n => prev.includes(n));
       if (!others.length) continue;
       if (prev.includes(child)) continue;
-      hits.push({
-        i, pronoun: cur.match(LEADING_PRONOUN)[0], other: others.join(', '),
-        prev, cur,
-      });
+      // The gender test goes here, AFTER the other two conditions, so `tested`
+      // still counts only real candidates and the skip list holds only the
+      // sentences this rule would otherwise have blocked.
+      if (pronoun !== heroPronoun) {
+        otherGender.push({ i, pronoun, other: others.join(', '), prev, cur });
+        continue;
+      }
+      tested++;
+      hits.push({ i, pronoun, other: others.join(', '), prev, cur });
     }
   });
-  return { ran: true, hits, tested, names };
+  return { ran: true, hits, tested, names, heroGender, otherGender };
 }
 
 function measureAgeLanguage(pages, age) {
@@ -645,6 +685,62 @@ function mergeEditedText(original, edited) {
   };
 }
 
+// Requirements 17 and 19 — owner ruling 2026-12-07. Both are measured and
+// REPORT ONLY, and the reason is in the file's own history: a prompt clause with
+// no measurement behind it does not move (the full editor pass obeyed "replace
+// hard words" by replacing one word per book). So these are counted, named and
+// printed — but they do not block, because neither is certain:
+//   · 17 is an exact literal: a bare "הילד"/"הילדה" with the definite article,
+//     standing for the hero. CERTAIN as a string, but it can legitimately mean
+//     a DIFFERENT child in the story ("ילדה בשם מאיה... הילדה צחקה"). That
+//     ambiguity is exactly the kind this project sends to the eye.
+//   · 19 catches one shape only — a static adult verb next to the adult's name
+//     ("אמא עמדה לידו"). A static posture is not automatically wrong; it is
+//     wrong when it is the adult's ONLY appearance, and that needs judgement.
+// `adultNames` comes from the law-4 cast where there is one, so the check does
+// not guess who the adult is. Without a cast, the common Hebrew family words
+// are used and the report says so.
+const STATIC_ADULT_VERB = /(עמד|עמדה|ישב|ישבה|הביט|הביטה|חייך|חייכה|הסתכל|הסתכלה|צפה|צפתה)/;
+const DEFAULT_ADULTS = ['אמא', 'אבא', 'סבתא', 'סבא'];
+
+function measureNamedChild(pages, childName, cast) {
+  const child = String(childName || '').trim();
+  const castNames = (cast || []).map(c => String(c?.nameInStory || '').trim()).filter(Boolean);
+  const adultNames = castNames.filter(n => DEFAULT_ADULTS.includes(n));
+  const usedAdults = adultNames.length ? adultNames : DEFAULT_ADULTS;
+  const fromCast = adultNames.length > 0;
+
+  // Requirement 17a — the hero called "הילד"/"הילדה" instead of by name.
+  const childWord = [];
+  // Requirement 17b — literary inversion: verb before the hero's name. Only
+  // the hero's own name, and only sentence-initial, so it is a pattern and not
+  // a parse. "עלה נועם על הגשר" fires; "אמר נועם" fires; "נועם עלה" does not.
+  const inverted = [];
+  // Requirement 19 — the static adult.
+  const staticAdult = [];
+
+  pages.forEach((p, i) => {
+    splitSentences(p.text).forEach(s => {
+      const t = String(s).trim();
+      (t.match(/(?<![א-ת])ה(?:ילד|ילדה)(?![א-ת])/g) || [])
+        .forEach(w => childWord.push({ i, w, s: t }));
+      if (child) {
+        const m = t.match(new RegExp(`^(?:ו)?([א-ת]{2,})\\s+${child}(?![א-ת])`));
+        if (m) inverted.push({ i, w: m[1], s: t });
+      }
+      for (const a of usedAdults) {
+        if (!t.includes(a)) continue;
+        // The verb must sit immediately after the adult's name, or immediately
+        // before it. Anywhere else in the sentence and it may belong to anyone.
+        const near = new RegExp(`(?:${a}\\s+${STATIC_ADULT_VERB.source}|${STATIC_ADULT_VERB.source}\\s+${a})(?![א-ת])`);
+        const m = t.match(near);
+        if (m) staticAdult.push({ i, adult: a, phrase: m[0], s: t });
+      }
+    });
+  });
+  return { childWord, inverted, staticAdult, adults: usedAdults, fromCast };
+}
+
 // The blocking clauses of law 3, enumerated once, each with the words to say
 // when it fires. `measure` derives `blocking` from this and from nothing else,
 // so a caller that wants to know WHY a book failed can never drift from the
@@ -707,11 +803,13 @@ function measure(story, childName, childGender, childAge) {
   // than passed in, so every existing caller of measure() gets the check
   // without a signature change — and so a story without a scenePlan reports
   // "could not run" instead of throwing.
-  const pronounClarity = measurePronounClarity(pages, childName, story?.scenePlan?.cast);
+  const pronounClarity = measurePronounClarity(pages, childName, story?.scenePlan?.cast, childGender);
+  const namedChild = measureNamedChild(pages, childName, story?.scenePlan?.cast);
   const m = {
     pages: pages.length,
     emotion, narrator, present, ambiguousTense, rep, framing, overlap, gender, pronouns,
     wordCounts, range: [lo, hi], outOfRange, ageLang, title, sounds, pronounClarity,
+    namedChild,
   };
   // The blocking verdict, and the reasons behind it, from one list — see
   // law3Failures above.
@@ -759,14 +857,37 @@ function formatMeasurement(m, label) {
           (m.sounds.length ? ` — ${m.sounds.map(s => `עמ' ${s.i}: "${s.w}" (${s.why})`).join(' | ')}` : '') +
           `\n      זיהוי לפי צורה, לא לפי מילון — "מילה בודדת כמשפט" תופסת גם שורת דיבור קצרה תקינה. לא חוסמת, עוברת לעורכת.`);
   L.push(`  בהירות כינויים: ${m.pronounClarity.ran
-    ? `${m.pronounClarity.hits.length} מתוך ${m.pronounClarity.tested} משפטים שנפתחים ב"הוא/היא"` +
+    ? `${m.pronounClarity.hits.length} מתוך ${m.pronounClarity.tested} משפטים שנפתחים ב"${m.pronounClarity.heroGender === 'f' ? 'היא' : 'הוא'}" (מין הגיבור)` +
       (m.pronounClarity.hits.length
         ? `\n      ${m.pronounClarity.hits.map(h => `עמ' ${h.i}: "${h.prev} | ${h.cur}" — "${h.other}" במשפט הקודם`).join('\n      ')}`
         : '') +
       `\n      חוסמת. נבדקת מול השמות שהכותב הצהיר ברשימת הדמויות (${m.pronounClarity.names.join(', ')}),` +
-      ` ורק בפתח משפט. מחמיצה כינוי באמצע משפט ודמות שהוצגה בכינוי בלבד.`
-    : `לא רצה — אין רשימת דמויות מוצהרת בסיפור הזה (ספר תבנית, או סיפור שנכתב לפני חוק 4).` +
+      ` ורק בפתח משפט. מחמיצה כינוי באמצע משפט ודמות שהוצגה בכינוי בלבד.` +
+      `\n      ${m.pronounClarity.otherGender.length} משפטים נבדקו ועברו בגלל מין הכינוי — כינוי בן המין ההפוך` +
+      ` לא יכול להיות הגיבור, ולכן אין "חזרה אליו בכינוי":` +
+      (m.pronounClarity.otherGender.length
+        ? `\n      ${m.pronounClarity.otherGender.map(h => `עמ' ${h.i}: "${h.prev} | ${h.cur}"`).join('\n      ')}`
+        : ' אין.')
+    : `לא רצה — ${m.pronounClarity.why}.` +
       `\n      "לא רצה" אינו "עבר": הבדיקה הזאת לא אמרה דבר על הספר הזה.`}`);
+  L.push(`  שם במקום "הילד/ה" (17א): ${m.namedChild.childWord.length} מופעים` +
+          (m.namedChild.childWord.length
+            ? `\n      ${m.namedChild.childWord.map(x => `עמ' ${x.i}: "${x.s}"`).join('\n      ')}`
+            : '') +
+          `\n      לא חוסמת: "הילדה" יכולה להיות דמות משנה ולא הגיבורה. עוברת לעין.`);
+  L.push(`  סדר מילים ספרותי (17ב): ${m.namedChild.inverted.length} מופעים` +
+          (m.namedChild.inverted.length
+            ? `\n      ${m.namedChild.inverted.map(x => `עמ' ${x.i}: "${x.w}" לפני השם — "${x.s}"`).join('\n      ')}`
+            : '') +
+          `\n      לא חוסמת: המילה שלפני השם לא תמיד פועל ("גם נועם צחק" תקין). עוברת לעין.`);
+  L.push(`  מבוגר סטטי (19): ${m.namedChild.staticAdult.length} מופעים` +
+          (m.namedChild.staticAdult.length
+            ? `\n      ${m.namedChild.staticAdult.map(x => `עמ' ${x.i}: "${x.phrase}" — "${x.s}"`).join('\n      ')}`
+            : '') +
+          `\n      ${m.namedChild.fromCast
+            ? `מבוגרים מרשימת הדמויות המוצהרת: ${m.namedChild.adults.join(', ')}.`
+            : `אין רשימת דמויות — נבדקו מילות המשפחה הנפוצות (${m.namedChild.adults.join(', ')}), ולכן מבוגר בשם אחר לא נבדק בכלל.`}` +
+          `\n      לא חוסמת: תנוחה סטטית פסולה רק אם זו ההופעה היחידה של המבוגר, וזו הכרעה לעין.`);
   L.push(`  פסילה אוטומטית: ${m.blocking ? 'עובר' : 'נפסל'}`);
   return L.join('\n');
 }
@@ -847,7 +968,10 @@ function law3Rules(childAge, childGender, bookLanguage = 'he', childName = '') {
 13. מילות צליל — רק כאלה שכל ילד **בשפת הסיפור** מכיר. בעברית: "בום", "טיק-טק", "נם-נם", "הופ". **אסורה מילת צליל שמושאלת משפה אחרת** — בספר עברי אסור "קראק", "קראנץ'", "ווש", "בנג", שהן אנגלית באותיות עבריות. אם אין בשפת הסיפור צליל מוכר לאירוע — לתאר אותו במילים: "העוגייה נשברה לשניים", לא "קראק".
 14. כינוי ברור. **אם במשפט הקודם פעלה דמות אחרת — המשפט הבא חוזר לשם הילד/ה, לא ל"הוא"/"היא".** דוגמה אמיתית שנפסלה: "אמא פתחה את הסל. הוא שם בפנים את המלפפון." — אסור. כך כן: "אמא פתחה את הסל. ${nm} שם בפנים את המלפפון." זה מצמצם את סעיף 3: "הוא"/"היא" בפתח משפט מותרים רק כשהילד/ה עצמו/ה פעל/ה במשפט שלפניו. הסעיף הזה נבדק אוטומטית ופוסל.
 15. היגיון ברור לגיל. כל פעולה מובנת מהטקסט עצמו — מי עשה, במה, ולמה. הקורא לא צריך להשלים בעצמו. דוגמה אמיתית שנפסלה: "רגל אחת נכנסה למים. אמא פתחה את הסל. הוא הוציא את הרגל מהמים ושם את הדובי בסל." — של מי הרגל, ולמה הדובי נכנס לסל. כך כן: לכתוב שהרגל היא של הילד/ה, ולכתוב שהדובי נכנס לסל כדי שלא יירטב.
-16. ביטחון. ${Number(childAge) >= 5 ? `הילד/ה בגיל ${childAge} יכול/ה להיות לבד בסצנה, אבל לא במצב מסוכן בלי מבוגר.` : `הילד/ה בגיל ${childAge} — **בכל סצנה מחוץ לבית מבוגר נמצא בקרבת מקום**, ורואים אותו בטקסט או בתמונה. דוגמה אמיתית שנפסלה: ילד בן 3 יוצא לבד מהחצר אל שביל, פוגש כלב זר ונכנס בין שיחים — ארבעה עמודים בלי מבוגר. כך כן: אמא הולכת איתו, או נמצאת בפתח ורואים אותה.`}`;
+16. ביטחון. ${Number(childAge) >= 5 ? `הילד/ה בגיל ${childAge} יכול/ה להיות לבד בסצנה, אבל לא במצב מסוכן בלי מבוגר.` : `הילד/ה בגיל ${childAge} — **בכל סצנה מחוץ לבית מבוגר נמצא בקרבת מקום**, ורואים אותו בטקסט או בתמונה. דוגמה אמיתית שנפסלה: ילד בן 3 יוצא לבד מהחצר אל שביל, פוגש כלב זר ונכנס בין שיחים — ארבעה עמודים בלי מבוגר. כך כן: אמא הולכת איתו, או נמצאת בפתח ורואים אותה.`}
+17. **${nm} או כינוי — לא "הילד"/"הילדה".** אסור לקרוא לגיבור/ה "הילד", "הילדה", "הקטן", "הקטנה". יש לו/ה שם, והשם הוא מה שההורה קונה. וגם — **סדר מילים של דיבור, לא של ספרות**: קודם מי, אחר כך מה עשה. אסור "עלה ${isGirl ? 'הילדה' : 'הילד'} על הגשר", אסור "${isGirl ? 'אמרה היא' : 'אמר הוא'}", אסור "אל הגדר רץ ${nm}". כך כן: "${nm} ${isGirl ? 'עלתה' : 'עלה'} על הגשר", "${nm} ${isGirl ? 'רצה' : 'רץ'} אל הגדר".
+18. **דמות חדשה מוצגת במילה אחת, בכניסה הראשונה שלה.** לא עמוד שלם של הכרות, ולא שם שצץ בלי שנדע מי זה. הצורה: "ילדה בשם מאיה", "ילד בשם גדי", "השכן דני", "הגננת רותי", "כלב בשם בלקי" — ואחר כך רק השם, בלי לחזור על ההצגה.
+19. **המבוגר נוכח — אבל פעיל.** סעיף 16 דורש שמבוגר יהיה שם; הוא לא מתיר להעמיד אותו כרקע. אסור שהמבוגר יופיע באותה תנוחה סטטית לאורך הספר. דוגמה אמיתית מהבדיקה: "אמא עמדה לידו" הופיעה מילה במילה בשלושה ספרים שונים מתוך חמישה. למבוגר מותר לפעול — פותח את הברז, מושיט את המטאטא, קורא מהמרפסת, צוחק, מרים את הסל: פעולה אחת משלו בכל סצנה שהוא בה, או שהוא פשוט לא בסצנה הזאת. **אבל המבוגר לא פותר את הבעיה במקום ${nm}** — הפתרון תמיד ${isGirl ? 'שלה' : 'שלו'}.`;
 }
 
 // The one-shot sample, wrapped in the sentence that frames it, so every writer
@@ -896,6 +1020,9 @@ ${law3Rules(childAge, childGender, bookLanguage, childName)}
 - **הכותרת וכותרת המשנה**: כל אחת עד 5 מילים, חמה, בלי פסיק, בלי רשימה, בלי מספר, ובמילים שילד/ה בגיל ${childAge} מבין/ה. אם קיבלת רשימה ("עפיפון, כוכבים ועוגיות") — כתבי אחרת. שתיהן מודפסות על הכריכה.
 - להוריד כל דבר שמרגיש "נכתב על ידי מכונה": כותרת-רשימה, סגירת מעגל מושלמת בכל עמוד, וספירת מספרים שחוזרת לאורך הסיפור.
 - **מילות צליל**: רק כאלה שכל ילד **בשפת הסיפור** מכיר (בעברית: בום, טיק-טק, נם-נם, הופ). מילת צליל מושאלת משפה אחרת — בספר עברי "קראק", "קראנץ'" — מוחלפת בצליל מוכר בשפת הסיפור, ואם אין כזה — מתוארת במילים ("העוגייה נשברה לשניים").
+- **"הילד"/"הילדה" מוחלף ב"${childName}" או בכינוי** (סעיף 17), ו**סדר מילים ספרותי מוחזר לסדר דיבור**: "עלה הילד על הגשר" → "${childName} עלה על הגשר". זה תיקון ניסוח טהור, בלי נגיעה בעלילה.
+
+שני סעיפים חדשים **אינם בתחומך** ולכן אל תיגעי בהם, גם אם הם לא מתקיימים: סעיף 18 (הצגת דמות חדשה) וסעיף 19 (מבוגר פעיל) — שניהם דורשים שינוי במה שקורה בסצנה, וזה בדיוק הדבר שאסור לך לשנות. הם נבדקים אצל הכותב, לא אצלך. אם נראה לך שמשהו שם חסר — החזירי את הטקסט כפי שהוא.
 
 אל תיגעי ב-imagePrompt, ב-outfit, ב-hands וב-coverMoment — הם באנגלית ואינם בתחום שלך. החזירי אותם כפי שהם, מילה במילה.
 
@@ -912,7 +1039,7 @@ ${JSON.stringify(story, null, 1)}
 // earlier run proved that a general instruction does not get obeyed: across
 // three ages the full editor pass removed exactly one hard word each time
 // (5→4, 4→3, 6→5) while changing 39-94 other words.
-function buildFixWordsPrompt({ story, hard, ambiguous = [], sounds = [], childAge, bookLanguage = 'he' }) {
+function buildFixWordsPrompt({ story, hard, ambiguous = [], sounds = [], tooLong = [], childAge, bookLanguage = 'he' }) {
   const lang = String(bookLanguage || 'he') === 'en' ? 'אנגלית' : 'עברית';
   const group = (items) => {
     const byPage = new Map();
@@ -924,12 +1051,33 @@ function buildFixWordsPrompt({ story, hard, ambiguous = [], sounds = [], childAg
       .map(([i, set]) => `  עמוד ${i}: ${[...set].join(', ')}`).join('\n');
   };
   const section = (items, head) => (items.length ? `\n${head}\n${group(items)}\n` : '');
+  // Over-long sentences cannot use `group`: the unit is a whole sentence, not a
+  // word, and it has to be quoted verbatim so the editor splits THAT sentence
+  // and is not free to go looking for long ones herself. Owner ruling
+  // 2026-12-07: a long sentence gets one targeted repair round before the loud
+  // stop — the same treatment hard words already get, for the same reason
+  // (a general "split long sentences" line in the full editor prompt has been
+  // in place all along and did not clear them).
+  const longSection = (items) => {
+    if (!items.length) return '';
+    const lines = items
+      .slice() // do not reorder the caller's array
+      .sort((a, b) => a.i - b.i || b.w - a.w)
+      .map(x => `  עמוד ${x.i} (${x.w} מילים): "${String(x.s).trim()}"`)
+      .join('\n');
+    return `\nמשפטים ארוכים מדי לגיל ${childAge} (המקסימום הוא ${sentenceLimits(childAge).max} מילים) — לפצל כל אחד לשני משפטים קצרים:\n${lines}\n`;
+  };
   return `את עורכת לשון של ספרי ילדים. הסיפור כתוב ב${lang} וחוזר באותה שפה. זו משימה צרה אחת, לא עריכה.
 ${section(hard, `מילים שילד/ה בגיל ${childAge} לא מבין/ה — להחליף:`)}` +
 `${section(ambiguous, 'מילים דו-משמעיות — להכריע לפי ההקשר בעמוד, ולהחליף **רק** אם זו המשמעות הקשה (למשל "קרצה עוגיות מן הבצק" — להחליף; "זהבי קרץ לו בעין" — להשאיר):')}` +
-`${section(sounds, 'מילות צליל חשודות — מותרות רק מילות צליל שכל ילד **בשפת הסיפור** מכיר (בעברית: בום, טיק-טק, נם-נם, הופ). מילת צליל מושאלת משפה אחרת (בספר עברי: "קראק", "קראנץ\'") — להחליף בצליל מוכר בשפת הסיפור, ואם אין — לתאר במילים ("העוגייה נשברה"). אם זו בכלל לא מילת צליל אלא מילה רגילה — להשאיר אותה כפי שהיא:')}
+`${section(sounds, 'מילות צליל חשודות — מותרות רק מילות צליל שכל ילד **בשפת הסיפור** מכיר (בעברית: בום, טיק-טק, נם-נם, הופ). מילת צליל מושאלת משפה אחרת (בספר עברי: "קראק", "קראנץ\'") — להחליף בצליל מוכר בשפת הסיפור, ואם אין — לתאר במילים ("העוגייה נשברה"). אם זו בכלל לא מילת צליל אלא מילה רגילה — להשאיר אותה כפי שהיא:')}${longSection(tooLong)}
 מה לעשות:
-- לטפל **רק** במילים שלמעלה. כל שאר הטקסט חוזר מילה במילה כפי שהוא: לא לשפר ניסוח, לא לקצר, לא להאריך, לא לשנות סדר, לא לשנות כותרת או כותרת משנה, לא לגעת בעלילה.
+- לטפל **רק** במילים ובמשפטים שלמעלה. כל שאר הטקסט חוזר מילה במילה כפי שהוא: לא לשפר ניסוח, לא לקצר, לא להאריך, לא לשנות סדר, לא לשנות כותרת או כותרת משנה, לא לגעת בעלילה.
+- **פיצול משפט ארוך**: אותו אירוע, אותן מילים כמעט, רק נקודה באמצע. לא לקצר על ידי השמטת מה שקורה, ולא להוסיף מילים חדשות.
+  לא טוב: לזרוק חצי מהמשפט.
+  טוב: "נועם לקח את הדלי, הלך אל הברז ומילא אותו במים" → "נועם לקח את הדלי. הוא הלך אל הברז ומילא אותו במים."
+  שני החלקים נבדקים שוב באותה בדיקה, ולכן גם הם צריכים להיות מתחת ל${sentenceLimits(childAge).max} מילים.
+  **הפיצול לא פותח משפט ב"הוא"/"היא" כשבמשפט שלפניו פעלה דמות אחרת** — שם הילד/ה חוזר במקום הכינוי.
 - **כשמחליפים מילה קשה — מפשטים את כל המשפט, לא מחליפים מילה בתיאור ארוך.** זה הכלל המרכזי כאן.
   לא טוב: "סליל" → "הקרטון שעליו היה החוט".
   טוב: "הוא החזיק את החוט חזק בשתי ידיים".
@@ -950,7 +1098,7 @@ export {
   measure, law3Failures, mergeEditedText, formatMeasurement, measureAgeLanguage, measureTitle, measureGender,
   measureFraming, measureRepetition, findEmotionLabels, findNarratorCalls,
   findPresentTense, findAmbiguousTense, findSoundWords, worstSceneOverlap,
-  measurePronounClarity,
+  measurePronounClarity, measureNamedChild,
   diffWords, splitSentences,
   // thresholds
   wordRange, sentenceLimits, ageLanguageRule, HARD_LEVELS,

@@ -26,6 +26,12 @@ const CAST = [
 ];
 
 const MUST_NOT_BLOCK = [
+  // The false positive this filter was added for, 2026-12-07. נועם is a boy,
+  // so "היא" is מיה still acting — there is no return to the child at all.
+  ['ליד הדלת ישבה מיה. היא דפקה במקל על הדלי.',
+   'השורה מספר המוזיקה — גיבור זכר, כינוי נקבה: לא יכול להיות הילד'],
+  ['אמא פתחה את הסל. היא הוציאה את המלפפון.',
+   'אותו מבנה בדיוק כמו השורה הפסולה, אבל בכינוי נקבה — אמא ממשיכה לפעול'],
   ['נועם לקח את הדובי. הוא שם אותו בסל.',
    'הילד פעל במשפט הקודם — הכינוי חוזר אליו ולא מעבר לדמות אחרת'],
   ['אמא פתחה את הסל, ונועם שם בפנים את המלפפון. הוא סגר אותו.',
@@ -46,13 +52,18 @@ const MUST_BLOCK = [
    'השורה שנפסלה על ידי הבעלים, מילה במילה'],
   ['גדי הביא את המטאטא. הוא משך את המפה מהענף.',
    'גדי פעל, והכינוי קופץ מעליו אל הילד'],
-  ['אמא ישבה על השמיכה. היא הסתכלה על העץ.',
-   'גם בספר של בת זה נתפס — הכינוי מגיע מעבר לאמא'],
   ['הדובי ישב בסל. אמא קמה. הוא הלך אחריה.',
    'שלושה משפטים — נבדק הזוג האחרון, שבו אמא מופיעה לפני הכינוי'],
+  // The mirror image, and the reason the filter is a gender MATCH and not a ban
+  // on "היא": with a girl hero the very same sentence must block again. A filter
+  // that merely stopped reading "היא" would have blinded every girl's book.
+  ['אמא ישבה על השמיכה. היא הסתכלה על העץ.',
+   'גיבורה בת — ועכשיו בדיוק אותו משפט כן נחסם', 'בת', 'מיה'],
 ];
 
-const run = text => measurePronounClarity([{ text }], CHILD, CAST);
+// gender is part of the call now, so every case states which hero it is about.
+const run = (text, gender = 'בן', name = CHILD) =>
+  measurePronounClarity([{ text }], name, CAST, gender);
 
 let bad = 0;
 const line = '='.repeat(78);
@@ -73,12 +84,12 @@ for (const [text, why, mark] of MUST_NOT_BLOCK) {
 console.log(`\n${line}`);
 console.log('כן אמור לחסום');
 console.log(line);
-for (const [text, why] of MUST_BLOCK) {
-  const m = run(text);
+for (const [text, why, gender = 'בן', name = CHILD] of MUST_BLOCK) {
+  const m = run(text, gender, name);
   const ok = m.hits.length > 0;
   if (!ok) bad++;
   console.log(`${ok ? '✓' : '✗ לא נתפס'}  ${text}`);
-  console.log(`     ${why}`);
+  console.log(`     ${why}  [גיבור: ${name}, ${gender}]`);
   console.log(`     ${ok
     ? m.hits.map(h => `"${h.prev} | ${h.cur}" — "${h.other}" במשפט הקודם, ואחריו "${h.pronoun}"`).join(' | ')
     : 'שום כשל לא דווח — הבדיקה התעוורה'}`);
@@ -90,17 +101,22 @@ for (const [text, why] of MUST_BLOCK) {
 console.log(`\n${line}`);
 console.log('"לא רצה" — חייב להיראות שונה מ"עבר"');
 console.log(line);
-for (const [label, cast, name] of [
-  ['בלי רשימת דמויות (ספר תבנית, או ספר מלפני חוק 4)', undefined, CHILD],
-  ['רשימה ריקה',                                        [],        CHILD],
-  ['בלי שם הילד',                                       CAST,      ''],
+for (const [label, cast, name, gender] of [
+  ['בלי רשימת דמויות (ספר תבנית, או ספר מלפני חוק 4)', undefined, CHILD, 'בן'],
+  ['רשימה ריקה',                                        [],        CHILD, 'בן'],
+  ['בלי שם הילד',                                       CAST,      '',    'בן'],
+  // New, and the one the gender filter adds: an unknown gender cannot decide
+  // whether the pronoun could be the child, so the gate stands down instead of
+  // guessing. measureGender's `want` defaults to 'm' — this must NOT.
+  ['מין לא מזוהה ("other", ריק, שדה חסר)',              CAST,      CHILD, 'other'],
+  ['בלי מין בכלל',                                      CAST,      CHILD, ''],
 ]) {
   const m = measurePronounClarity(
-    [{ text: 'אמא פתחה את הסל. הוא שם בפנים את המלפפון.' }], name, cast);
+    [{ text: 'אמא פתחה את הסל. הוא שם בפנים את המלפפון.' }], name, cast, gender);
   const ok = m.ran === false && m.hits.length === 0;
   if (!ok) bad++;
   console.log(`${ok ? '✓' : '✗'}  ${label}`);
-  console.log(`     ran=${m.ran} · כשלים=${m.hits.length} · נבדקו=${m.tested}`);
+  console.log(`     ran=${m.ran} · סיבה=${m.why} · כשלים=${m.hits.length} · נבדקו=${m.tested}`);
   console.log('     אותו משפט פסול בדיוק — ועכשיו הוא עובר. לכן הדוח מדפיס');
   console.log('     "לא רצה" במפורש ולא שורה ריקה.');
 }
@@ -114,13 +130,20 @@ for (const [text, why] of [
    'הדמות האחרת הוזכרה בכינוי ולא בשם — אין שם מוכרז לתפוס'],
   ['אמא פתחה את הסל, והוא שם בפנים את המלפפון.',
    'הכינוי בתוך המשפט ולא בפתחו — נבדק רק מקום הנושא'],
+  // The price of the gender filter, named out loud rather than hidden. It is a
+  // real new blind spot, and it is accepted knowingly: one feminine secondary
+  // acting, then "היא" meaning a DIFFERENT feminine secondary, in a boy's book.
+  ['אמא פתחה את הסל. היא לקחה את המטאטא.',
+   'שתי דמויות נקבה בספר של בן — "היא" מעורפל ביניהן, והמסנן לא בודק את זה. ' +
+   'זה מעורפל בין שתי דמויות משנה, לא "חזרה לילד בכינוי" — דרישה 14 לא עליו'],
 ]) {
   const m = run(text);
   console.log(`${m.hits.length ? '(נתפס)' : '(מפוספס)'}  ${text}`);
   console.log(`     ${why}`);
 }
 
+const TOTAL = MUST_NOT_BLOCK.length + MUST_BLOCK.length + 5;
 console.log(`\n${bad === 0
-  ? `✓ כל ${MUST_NOT_BLOCK.length + MUST_BLOCK.length + 3} המקרים נכונים`
-  : `✗ ${bad} מקרים שגויים`}`);
+  ? `✓ כל ${TOTAL} המקרים נכונים`
+  : `✗ ${bad} מקרים שגויים מתוך ${TOTAL}`}`);
 process.exit(bad === 0 ? 0 : 1);

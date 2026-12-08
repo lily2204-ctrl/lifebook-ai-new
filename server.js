@@ -1043,8 +1043,12 @@ app.get("/api/test-openai", async (req, res) => {
       ? `${process.env.OPENAI_API_KEY.substring(0, 8)}...`
       : "NOT SET";
     console.log(`[test-openai] key=${keySnippet}`);
+    // WRITER_MODEL, not a hardcoded model name. A health check is only useful if
+    // it exercises the model the engine actually calls; this one named gpt-4o-mini,
+    // which is retired on 2026-01-14 and no longer used anywhere in the pipeline,
+    // so it would have started failing while the engine was perfectly healthy.
     const completion = await openai.chat.completions.create({
-      model: "gpt-4o-mini",
+      model: WRITER_MODEL,
       messages: [{ role: "user", content: "Say hello in one word." }],
       max_tokens: 10
     });
@@ -2490,55 +2494,34 @@ async function runBookGeneration(bookId, opts = {}) {
       const isHebrewBook = bookLanguage === "he" || /[\u0590-\u05FF]/.test(childName + storyIdea);
       console.log(`generate-full [${bookId}]: language=${bookLanguage} (isHebrew=${isHebrewBook}) — imagePrompts always in English`);
 
-      setGenStage(bookId, "analyzing");
-
-      // ── STEP 1: Character reference (photo → DNA + prompt core) ──────────────
-      let characterReference = book.characterReference || null;
-
-      // `!opts.dumpPromptsOnly` first: a dry run must cost NOTHING, and this is a
-      // vision call — the one paid call that sits upstream of the prompt the dry
-      // run exists to print. The writer prompt does not read characterDNA at all
-      // (law 1.3 removed the derived prompt text), so skipping STEP 1 cannot
-      // change a single character of what gets dumped.
-      if (!opts.dumpPromptsOnly && !characterReference && croppedPhoto) {
-        try {
-          const dnaCompletion = await openai.chat.completions.create({
-            model: "gpt-4o-mini",
-            response_format: { type: "json_object" },
-            messages: [{
-              role: "user",
-              content: [
-                {
-                  type: "text",
-                  text: `Analyze the uploaded child photo and return ONLY JSON.\nReturn:\n{\n  "hair": "string",\n  "skin": "string",\n  "eyes": "string",\n  "face": "string",\n  "ageLook": "string",\n  "outfit": "string",\n  "vibe": "string",\n  "summary": "string"\n}\nRules:\n- Focus only on the child\n- Ignore any brand names, logos, copyrighted characters, or toy franchises\n- If clothing includes a recognizable character or logo, describe it generically`
-                },
-                { type: "image_url", image_url: { url: croppedPhoto } }
-              ]
-            }],
-            temperature: 0.2
-          });
-
-          const characterDNA = safeJsonParse(dnaCompletion.choices?.[0]?.message?.content || "{}", {
-            hair: "soft child hair", skin: "warm natural skin tone",
-            eyes: "natural eye color exactly as in the reference photo", face: "soft rounded child face",
-            ageLook: "young child", outfit: "simple timeless child outfit",
-            vibe: "warm curious child", summary: "A warm curious child hero for a magical storybook."
-          });
-
-          // Law 1.3: characterDNA is kept as a RECORD of what the photo showed —
-          // useful when judging a finished book — and is no longer turned into
-          // prompt text. The two derived fields that used to live here are gone:
-          // characterPromptCore (the HAIR/SKIN/EYES block) and
-          // skinToneDescription ([skin, hair].join(" and ")). Both were
-          // descriptions of the child, and both reached image instructions.
-          characterReference = { characterDNA };
-          await updateBookField(bookId, { characterReference });
-        } catch (err) {
-          console.warn("generate-full: character reference failed, continuing without it:", err.message);
-          characterReference = { characterDNA: {} };
-          await updateBookField(bookId, { characterReference });
-        }
-      }
+      // ── STEP 1 is gone — owner ruling 2026-12-07 ────────────────────────────
+      // It was a paid gpt-4o-mini VISION call that described the child's hair,
+      // skin, eyes, face and apparent age, stored as `characterReference`.
+      //
+      // Law 1.3 (2026-12-02) stopped every consumer of it: the two derived
+      // fields that used to reach image prompts — characterPromptCore and
+      // skinToneDescription — were deleted, and the writer prompt never read
+      // characterDNA. From that day the call was a paid write to a column
+      // nothing read. Checked before deleting, because a vision call *could*
+      // have been the only thing validating the upload:
+      //   · it returns no verdict — no "is a child present", no "is the photo
+      //     usable". Eight free-text fields, nothing to branch on;
+      //   · nothing branched on it. Repo-wide, the only readers were the
+      //     waiting screen (existence only, as a fallback — fixed below) and
+      //     print-pdf's `charRef.characterPromptCore ||` fallback, which has
+      //     resolved to its default since law 1.3;
+      //   · its own catch swallowed every failure and carried on. A check that
+      //     cannot fail is not a check.
+      // So nothing is validating the photo today, and deleting this does not
+      // remove a safeguard — it removes the illusion of one. If photo
+      // validation is wanted, it has to be built as a check that can FAIL.
+      //
+      // It also removes the 2027-01-14 gpt-4o-mini retirement from the
+      // customer path, and one paid call per book.
+      //
+      // The "analyzing" stage goes with it: the tracker must not announce a
+      // step that no longer happens. The run now opens on "writing", which
+      // STEP 2 sets.
 
       // Declared here — before STEP 2 sets it and before generateAnyPage reads it
       let templateSkinToneSource = "child";
@@ -2560,7 +2543,7 @@ async function runBookGeneration(bookId, opts = {}) {
       // ladder therefore records the reason here and the stop happens after
       // that catch, before STEP 3.
       let law3Blocked = null;
-      console.log(`generate-full [${bookId}]: STEP 1 done — character reference ready ${elapsed()}`);
+      console.log(`generate-full [${bookId}]: no photo-analysis step — the photo goes straight to images.edit (law 1.1) ${elapsed()}`);
 
       // ── STEP 2: Generate story text ───────────────────────────────────────────
       // `opts.dumpPromptsOnly ||` so a dry run works on ANY book, including one
@@ -2864,19 +2847,32 @@ async function runBookGeneration(bookId, opts = {}) {
               for (let round = 1; round <= 2; round++) {
                 const al = measureAgeLanguage(generatedBook.pages, childAge);
                 const sounds = findSoundWords(generatedBook.pages, childName);
-                const nothingToFix = !al.hard.length
+                // al.tooLong counts as something to fix, and it counts in BOTH
+                // rounds like a hard word rather than only in round 1 — owner
+                // ruling 2026-12-07: "לפני עצירה בקול, סבב התיקון הממוקד יפצל
+                // גם משפטים ארוכים מדי. רק אם זה לא עוזר — עצירה."
+                // It belongs here because an over-long sentence is a BLOCKING
+                // failure (law3Failures: "N משפטים ארוכים מ-X מילים"), and it
+                // was the one blocking failure the targeted round was never
+                // asked to repair: the book went straight to the ladder and
+                // then to a loud stop, while the cheap fix — a full stop in the
+                // middle of one sentence — was never requested.
+                const nothingToFix = !al.hard.length && !al.tooLong.length
                   && !(round === 1 && (al.hardAmbiguous.length || sounds.length));
                 if (nothingToFix) {
-                  if (round === 1) console.log(`generate-full [${bookId}]: STEP 2b replacement stage skipped — nothing to fix (0 hard, 0 ambiguous, 0 sound)`);
+                  if (round === 1) console.log(`generate-full [${bookId}]: STEP 2b replacement stage skipped — nothing to fix (0 hard, 0 ambiguous, 0 sound, 0 long)`);
                   break;
                 }
-                const asked = [...al.hard, ...al.hardAmbiguous, ...sounds].map(h => `p${h.i}:${h.w}`);
-                console.log(`generate-full [${bookId}]: STEP 2b replacement round ${round} — ${al.hard.length} hard, ${al.hardAmbiguous.length} ambiguous, ${sounds.length} sound — ${asked.join(", ")}`);
+                const asked = [
+                  ...[...al.hard, ...al.hardAmbiguous, ...sounds].map(h => `p${h.i}:${h.w}`),
+                  ...al.tooLong.map(x => `p${x.i}:long(${x.w}w)`),
+                ];
+                console.log(`generate-full [${bookId}]: STEP 2b replacement round ${round} — ${al.hard.length} hard, ${al.hardAmbiguous.length} ambiguous, ${sounds.length} sound, ${al.tooLong.length} long (max ${al.limits.max}w) — ${asked.join(", ")}`);
                 setGenStage(bookId, "editing", `round ${round}`);
                 const before = generatedBook;
                 const fixed = await callWriterJson(
                   EDITOR_MODEL,
-                  buildFixWordsPrompt({ story: generatedBook, hard: al.hard, ambiguous: al.hardAmbiguous, sounds, childAge, bookLanguage }),
+                  buildFixWordsPrompt({ story: generatedBook, hard: al.hard, ambiguous: al.hardAmbiguous, sounds, tooLong: al.tooLong, childAge, bookLanguage }),
                   `fix${round}`, bookId);
                 if (!Array.isArray(fixed.pages) || fixed.pages.length !== generatedBook.pages.length) {
                   console.warn(`generate-full [${bookId}]: ⚠️ STEP 2b replacement round ${round} returned ${fixed?.pages?.length ?? 0} pages — round discarded`);
@@ -2885,11 +2881,17 @@ async function runBookGeneration(bookId, opts = {}) {
                 generatedBook = mergeEditedText(generatedBook, fixed);
                 const d = diffWords(before, generatedBook, childAge);
                 const after = measureAgeLanguage(generatedBook.pages, childAge);
-                console.log(`generate-full [${bookId}]: STEP 2b replacement round ${round} done — gone: ${d.removed.join(", ") || "—"} | new: ${d.added.join(", ") || "—"} | hard left ${after.hard.length}`);
+                console.log(`generate-full [${bookId}]: STEP 2b replacement round ${round} done — gone: ${d.removed.join(", ") || "—"} | new: ${d.added.join(", ") || "—"} | hard left ${after.hard.length}, long left ${after.tooLong.length}`);
                 if (after.hard.length) {
                   // By name, per the owner ruling — a surviving word is never
                   // reported as a count.
                   console.warn(`generate-full [${bookId}]: ⚠️ STEP 2b hard words SURVIVED round ${round}: ${after.hard.map(h => `page ${h.i} "${h.w}" (${h.level})`).join(" | ")}`);
+                }
+                // Same discipline for sentences: quoted, not counted. A count
+                // cannot be judged, and the quote is what shows whether the
+                // split failed or the split made a new long half.
+                if (after.tooLong.length) {
+                  console.warn(`generate-full [${bookId}]: ⚠️ STEP 2b long sentences SURVIVED round ${round}: ${after.tooLong.map(x => `page ${x.i} (${x.w}w) "${String(x.s).trim()}"`).join(" | ")}`);
                 }
               }
 
