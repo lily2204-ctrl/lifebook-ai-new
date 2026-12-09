@@ -2794,6 +2794,16 @@ async function runBookGeneration(bookId, opts = {}) {
             // appearance on purpose and the law 1.3 filter is what would delete
             // it. It is protected with sentinels at the point of use instead.
             scenePlan: parseScenePlan(data),
+            // The standard this book was WRITTEN under, stored with it. A
+            // re-run weeks later has to splice the same cast looks into the
+            // same pages, and inferring that from the age re-decides it rather
+            // than recovering it — the age standard could have changed, or the
+            // run could have been given a variant. Null on a template book,
+            // where law 4 does not apply at all. The resume branch reads this
+            // first and only falls back to inference for books stored before
+            // the field existed.
+            law4: law4 || null,
+            law4SinglePlace,
             // The skeleton draw, stored FLAT (openingPlace, obstacle, twist,
             // titlePattern, metName at the top level) because that is the shape
             // recentVarietyDraws() reads back with `generated_book->varietyDraw`
@@ -3259,6 +3269,42 @@ async function runBookGeneration(bookId, opts = {}) {
             }))
           };
           await updateBookField(bookId, { generatedBook: fallbackBook });
+        }
+      } else {
+        // ── Resume run: law 4 has to be recovered, not assumed absent ───────
+        // Measured 2026-12-09, owner question: "בעמוד 9 אמא בשמלה ורודה,
+        // בשאר העמודים במכנסיים." The fixed outfit IS implemented — the
+        // mother's cast look says "a lavender cardigan, and soft gray
+        // trousers", and castLookSentence splices it into every page she
+        // stands on. It simply never ran. `law4` is assigned inside the STEP 2
+        // block, so on a re-run — where the story already exists and STEP 2 is
+        // skipped — it stayed null, and `law4 ? castLookSentence(...) : ""`
+        // produced an empty string on all twelve pages. The illustrator was
+        // handed no outfit for the mother and dressed her freely: on eleven
+        // pages it guessed trousers, on page 9 it guessed a dress.
+        //
+        // The comment on the declaration already claimed this worked
+        // ("including on a re-run where STEP 2 is skipped entirely"). It was a
+        // statement of intent the code never carried out — which is why the
+        // symptom was a quietly plainer book instead of an error.
+        //
+        // Recovered rather than re-derived from opts: the stored story is the
+        // only honest record of what the book was WRITTEN under. A declared
+        // `law4` is read straight back; books written before that field
+        // existed are recognised structurally — a cast carrying looks is
+        // something only the law 4 schema produces, and a template book's
+        // scenePlan comes back empty by construction.
+        const storedPlan = book.generatedBook?.scenePlan;
+        const hasCastLooks = Array.isArray(storedPlan?.cast) && storedPlan.cast.some(c => c?.look);
+        if (book.generatedBook?.law4) {
+          law4 = book.generatedBook.law4;
+          law4SinglePlace = book.generatedBook.law4SinglePlace === true;
+          console.log(`generate-full [${bookId}]: resume — law 4 read from the stored book (standard declared)`);
+        } else if (hasCastLooks) {
+          law4 = law4Standard(childAge, opts.law4Variant || "narrow");
+          console.log(`generate-full [${bookId}]: resume — law 4 recovered from the stored cast (${storedPlan.cast.length} entries). This book predates the stored standard, so the age standard is used.`);
+        } else {
+          console.log(`generate-full [${bookId}]: resume — no law 4 cast in the stored book; secondary-character looks will not be spliced.`);
         }
       }
 
