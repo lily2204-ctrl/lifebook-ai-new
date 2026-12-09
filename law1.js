@@ -115,6 +115,21 @@ const ADJ_ONLY = "short|long|shoulder-length|chin-length|cropped|curly|wavy|stra
 // A run of hair adjectives, so a style word is never removed on its own. Without
 // this prefix the hairstyle pattern matched "curls" inside "short dark curls".
 const HAIR_RUN = String.raw`(?:(?:${HAIR_ADJ})${SEP}+(?:and${WS}+)?){0,4}`;
+// The hairstyle words split in two, measured 2026-12-08 on a live book.
+// Most of them can only ever be nouns, so they may be matched bare. Three of
+// them are also everyday verbs, and the bare pattern ate one: the art
+// director's sentence "Pip curls up against the teddy bear on the hero's knee"
+// lost its verb and reached the illustrator as "Pip up against the teddy bear".
+// A real hair description always carries a determiner ("her curls") or at least
+// one hair adjective ("short dark curls"); a subject followed by a verb never
+// does. So the verb-capable three require one of the two, and nothing else
+// about the pattern changes.
+const HAIR_STYLE_NOUN    = String.raw`ponytails?|pigtails|plaits|bangs|fringe|afro|dreadlocks|ringlets`;
+const HAIR_STYLE_VERBISH = String.raw`curls|braids|braided`;
+// DET with the determiner made compulsory. "with"/"having" alone is not enough —
+// "having curls" is a hair description, but it is also the only way a bare
+// participle reaches here, and requiring the article keeps one rule, not two.
+const DET_REQ = String.raw`(?:(?:with|having)${WS}+)?(?:his|her|their|its|the|a|an)${WS}+`;
 
 // Tails and heads that belong to an appearance phrase and must leave with it.
 // Each one was a measured residue: "with freckles across the nose" left "across
@@ -137,7 +152,8 @@ const APPEARANCE_PATTERNS = [
   [new RegExp(String.raw`\b${DET}(?:(?:${HAIR_ADJ})${SEP}+(?:and${WS}+)?){1,4}hair\b`, "gi"), "hair"],
   [new RegExp(String.raw`\b(?:curly|wavy|straight|dark|fair|light|red|black|brown|blonde|blond|golden)-haired\b`, "gi"), "hair"],
   [/\b(?:blonde|blond|brunette|redhead|ginger-haired)\b/gi, "hair colour"],
-  [new RegExp(String.raw`\b${DET}${HAIR_RUN}(?:ponytails?|pigtails|braids|braided|plaits|bangs|fringe|afro|dreadlocks|ringlets|curls)\b${HAIR_TAIL}`, "gi"), "hairstyle"],
+  [new RegExp(String.raw`\b${DET}${HAIR_RUN}(?:${HAIR_STYLE_NOUN})\b${HAIR_TAIL}`, "gi"), "hairstyle"],
+  [new RegExp(String.raw`\b(?:${DET_REQ}${HAIR_RUN}|${DET}(?:(?:${HAIR_ADJ})${SEP}+(?:and${WS}+)?){1,4})(?:${HAIR_STYLE_VERBISH})\b${HAIR_TAIL}`, "gi"), "hairstyle"],
   // eyes
   [new RegExp(String.raw`\b${DET}(?:(?:${EYE_SIZE})\s+){0,2}(?:(?:${EYE_COLOR})${SEP}+(?:and${WS}+)?){1,2}eyes\b${EYE_TAIL}`, "gi"), "eye colour"],
   [/\b(?:blue|brown|green|hazel|grey|gray|dark|light)-eyed\b/gi, "eye colour"],

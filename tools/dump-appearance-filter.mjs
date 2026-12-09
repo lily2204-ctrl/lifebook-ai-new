@@ -56,6 +56,10 @@ const MUST_STRIP = [
   ['Wide establishing shot of a cheerful toddler with curly dark hair and bright smile, looking at a poster of a superhero in a colorful room.',
    'המילים האסורות היו האזכור היחיד של הילד — מוחלפות בעוגן, לא נמחקות',
    'Wide establishing shot of the young storybook hero looking at a poster of a superhero in a colorful room.'],
+  // The other direction of the 2026-12-08 verb fix: a hairstyle noun with only
+  // a determiner in front, no adjective run, must still come out.
+  ['The young storybook hero looks up from the rug, her curls bouncing.', 'שם עצם עם תווית בלבד — עדיין מוסר',
+   'The young storybook hero looks up from the rug.'],
 ];
 
 // Must KEEP the appearance phrase: it belongs to someone else.
@@ -68,6 +72,15 @@ const MUST_KEEP = [
   ['The teacher, a young woman with long black braids, opens the door.', 'מורה'],
   ['A large brown dog with soft shaggy hair waits on the path.', 'כלב'],
   ['The young storybook hero runs ahead. The father, a tall man with short grey hair, follows.', 'אבא — משפט נפרד, העוגן של הגיבור לא חוצה גבול משפט'],
+  // Measured on book 411e67a3, 2026-12-08. "curls", "braids" and "braided" are
+  // hairstyle nouns AND everyday verbs, and the bare pattern ate the verb: the
+  // illustrator received "Pip up against the teddy bear on the hero's knee".
+  // A removal that destroys a verb is the same defect as a truncated phrase.
+  ['Close-up, from high above. Pip curls up against the teddy bear on the young storybook hero\'s knee and closes both eyes.',
+   'הפועל "curls up" — התקלה הנמדדת בספר 411e67a3'],
+  ['The grey kitten curls around the young storybook hero\'s ankle on the rug.', 'הפועל "curls around"'],
+  ['The older girl braids a crown of grass while she waits by the gate.', 'הפועל "braids"'],
+  ['The river braided into three channels below the bridge.', 'הפועל "braided"'],
 ];
 
 // The structural guarantee, not a grammar guess: a cast look that law 4 splices

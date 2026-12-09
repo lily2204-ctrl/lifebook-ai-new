@@ -27,6 +27,12 @@ import {
 import {
   drawVariety, varietyRules, parseVarietyEcho, measureVariety, formatVariety,
 } from "./variety.js";
+// The art-director stage (owner ruling 2026-12-08). Imported for the same reason
+// as the laws above: tools/dump-director.mjs proves the gate by importing this
+// file, so the rule it proves is the rule that runs.
+import {
+  buildDirectorPrompt, parseDirection, measureDirection, applyDirection, formatDirection,
+} from "./director.js";
 // Law 1.3 — the appearance filter. Imported for the same reason law 3 is: the
 // test imports this file, so the rule proved by the test is the rule that runs.
 // protectAppearance is law 4's half of the deal: a secondary character's look,
@@ -3140,6 +3146,69 @@ async function runBookGeneration(bookId, opts = {}) {
             }
           } else if (!isHebrewBook) {
             console.warn(`generate-full [${bookId}]: STEP 2b skipped — language=${bookLanguage}. Law 3 was asked for in the prompt but NOT measured: law3.js reads Hebrew only. See LIFEBOOK_SPEC.md §1ב.`);
+          }
+
+          // ── STEP 2c: the art director ─────────────────────────────────────
+          // Owner ruling 2026-12-08, on seeing twelve pages that each obeyed
+          // every rule and still looked alike: "the cover is designed as a
+          // picture, the pages are translations of the text." This stage reads
+          // the FINISHED story and redesigns the twelve illustration
+          // instructions — camera angle, life in the background, a recurring
+          // animal with its own small story, one imagination page. It never
+          // touches a word of the text.
+          //
+          // Three deliberate decisions here:
+          //  1. Wizard only, gated on `law4`, because the director reads the
+          //     declared places and cast. A template carries its own bible.
+          //  2. It does NOT run on a book that failed law 3 — that book is about
+          //     to be thrown two blocks below, and a text call on it is money
+          //     spent on a book nobody will see.
+          //  3. A director that fails its own gate twice is DROPPED, and the
+          //     writer's own imagePrompts ship untouched. It is an enhancement,
+          //     not a law: the two supreme laws and law 3 are the things worth
+          //     failing a book over, and "the pictures could have been better"
+          //     is not one of them. The log says so out loud when it happens.
+          if (law4 && !law3Blocked) {
+            try {
+              let direction = null, dm = null, feedback = "";
+              for (let attempt = 1; attempt <= 2; attempt++) {
+                const prompt = buildDirectorPrompt(generatedBook, { childGender }) +
+                  (feedback ? `\n\nYOUR PREVIOUS ANSWER FAILED THESE CHECKS. Fix exactly these and return the whole JSON again:\n${feedback}` : "");
+                const data = await callWriterJson(WRITER_MODEL, prompt, `STEP 2c art director attempt ${attempt}`, bookId);
+                direction = parseDirection(data);
+                dm = measureDirection(generatedBook, direction);
+                if (dm.blocking) break;
+                console.warn(`generate-full [${bookId}]: STEP 2c director attempt ${attempt} failed — ${dm.failures.join(" | ")}`);
+                feedback = dm.failures.map(f => `- ${f}`).join("\n");
+              }
+              if (dm?.blocking) {
+                // protectAppearance wraps the animal's fixed look, exactly as
+                // law 4 wraps a cast member's: it IS appearance text, it is
+                // deliberate, it belongs to an invented animal and not to the
+                // child, and law 1.3's stripper must not eat it. The sentinels
+                // are removed by the filter itself at illustration time.
+                const { story: directed, restored } = applyDirection(generatedBook, direction, {
+                  compose: composeImagePrompt, protect: protectAppearance, childName,
+                });
+                generatedBook = { ...directed, direction: { ...direction, counts: dm.counts } };
+                const plan = formatDirection(generatedBook, direction, dm);
+                console.log(`\n${"=".repeat(78)}\nתוכנית הבמאי האמנותי — ספר ${bookId}\n${"=".repeat(78)}\n${plan}\n${"=".repeat(78)}\n`);
+                if (restored.length) console.warn(`generate-full [${bookId}]: STEP 2c — characters the code put back on the page because the words name them: ${restored.join(", ")}`);
+                try {
+                  const out = path.join(__dirname, "tools", "debug", `director-plan-${bookId.slice(0, 8)}-${new Date().toISOString().replace(/[:.]/g, "-")}.txt`);
+                  fs.writeFileSync(out, plan, "utf8");
+                  console.log(`generate-full [${bookId}]: director plan written to ${out}`);
+                } catch (e) {
+                  console.warn(`generate-full [${bookId}]: could not write the director plan to disk — ${e.message}`);
+                }
+              } else {
+                console.warn(`generate-full [${bookId}]: STEP 2c — the art director FAILED its gate twice and was DROPPED. The writer's own imagePrompts ship. Last failures: ${dm?.failures.join(" | ") || "none recorded"}`);
+              }
+            } catch (e) {
+              // Same posture as the gate failure: a director that throws costs
+              // the book nothing but a plainer set of pictures.
+              console.warn(`generate-full [${bookId}]: STEP 2c — the art director threw and was skipped: ${e.message}`);
+            }
           }
 
           await updateBookField(bookId, { generatedBook });
