@@ -3316,6 +3316,33 @@ async function runBookGeneration(bookId, opts = {}) {
         throw new Error(`law 3 BLOCKING failure after the full ladder (extra editor round + pre-edit fallback) — ${law3Blocked}`);
       }
 
+      // ── The plans gate ─────────────────────────────────────────────────────
+      // Owner ruling 2026-12-09: "קודם תוכנית הסצנות ותוכנית הבמאי לעיניי,
+      // לפני איורים." Placed HERE and nowhere else, because this is the one
+      // line where everything she asked to see already exists and nothing has
+      // been paid for yet: the story is written and saved, the law 3 ladder has
+      // run and its stop is behind us, the art director has redesigned the
+      // twelve instructions, and both plans have been printed and written to
+      // tools/debug/. The next statement spends money.
+      //
+      // Not to be confused with `dumpPromptsOnly`, which stops BEFORE the
+      // writing call and therefore has no story, no scene plan and no director
+      // plan to show. That flag answers "what prompt do we send"; this one
+      // answers "what book did we get, and is it worth illustrating".
+      //
+      // It stops loudly. A request that quietly produces no illustrations is
+      // the failure mode this codebase exists to prevent, so the stop writes
+      // generationStatus=stopped_before_images — a value no other path writes —
+      // and the stage says so too. Resuming is the ordinary resume run: the
+      // story is in the database, the page slots are empty, so POSTing
+      // generate-full again without the flag illustrates exactly this plan.
+      if (opts.stopBeforeImages) {
+        console.log(`generate-full [${bookId}]: STOPPED BEFORE IMAGES by request ${elapsed()}. The story, the scene plan and the director plan are saved; no illustration was generated and nothing was charged. Re-POST generate-full without stopBeforeImages to illustrate this exact plan.`);
+        setGenStage(bookId, "stopped_before_images");
+        await updateBookField(bookId, { generationStatus: "stopped_before_images" });
+        return;
+      }
+
       // ── STEP 3+4a: Cover + first 2 page images IN PARALLEL ──────────────────
       // Running them together cuts the wait from ~2min to ~60s
       console.log(`generate-full [${bookId}]: STEP 2 done — story written ${elapsed()}, starting cover + priority images in parallel`);
@@ -3778,6 +3805,11 @@ app.post("/api/books/:bookId/generate-full", async (req, res) => {
     // shouldWarnAboutSinglePlace() only warns into the log. When it is set the
     // places standard is off and the scene plan says so in writing.
     singlePlaceRequested: req.body?.singlePlaceRequested === true,
+    // The plans gate. Same posture as dumpPromptsOnly and for the same reason:
+    // it cannot cost money or corrupt a book, but it CAN refuse to finish one,
+    // so it needs both a deliberate env var and an explicit request field. No
+    // customer page sends either.
+    stopBeforeImages: process.env.ALLOW_PLAN_STOP === "true" && req.body?.stopBeforeImages === true,
   });
 });
 
