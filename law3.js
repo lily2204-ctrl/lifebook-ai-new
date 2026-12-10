@@ -1085,17 +1085,90 @@ ${section(hard, `מילים שילד/ה בגיל ${childAge} לא מבין/ה �
 - ${ageLanguageRule(childAge)}
 - **המילה שתבחרי נבדקת באותה בדיקה.** אסור להחליף מילה קשה במילה קשה אחרת: "רידדה" → "שיטחה" נפסל בדיוק כמו המקור. התחליף הוא מילה שילד/ה בגיל ${childAge} משתמש/ת בה — "לחצה", "פתחה", "חתכה", "עשב", "קפץ", "אף".
 - אורך העמוד נשאר ${wordRange(childAge)[0]}–${wordRange(childAge)[1]} מילים, ואף משפט לא עובר ${sentenceLimits(childAge).max} מילים.
-- אל תיגעי ב-imagePrompt, ב-outfit, ב-hands וב-coverMoment. החזירי אותם מילה במילה.
 
-הסיפור:
-${JSON.stringify(story, null, 1)}
+העמודים שצריך לתקן, וטקסט מלא של כל אחד מהם:
+${askedPages(story, pageIndexes({ hard, ambiguous, sounds, tooLong }))}
 
-החזירי את אותו JSON בדיוק, באותו מבנה.`;
+החזירי JSON בלבד, בדיוק במבנה הזה, ובו **רק העמודים שלמעלה**:
+{"pages":[{"i":<מספר העמוד>,"text":"<הטקסט המלא של העמוד אחרי התיקון>"}]}
+לא להחזיר עמודים אחרים, לא כותרת, לא כותרת משנה, ולא שום שדה נוסף.`;
+}
+
+// The page indexes any of the four findings touch, in order, without repeats.
+function pageIndexes({ hard = [], ambiguous = [], sounds = [], tooLong = [] }) {
+  const all = [...hard, ...ambiguous, ...sounds, ...tooLong]
+    .map(x => Number(x?.i))
+    .filter(Number.isInteger);
+  return [...new Set(all)].sort((a, b) => a - b);
+}
+
+// The pages the repair round is allowed to see — the full text of each page
+// that has a finding on it, and nothing else.
+//
+// Owner ruling 2026-12-10: "שולחים את המשפט + טקסט העמוד שלו בלבד". The whole
+// page goes, not the bare sentence, because a word is replaced against the
+// sentences around it and a split sentence must not start with a pronoun the
+// previous sentence makes ambiguous — both of which are judged on the page.
+//
+// What it replaces: `JSON.stringify(story, null, 1)`, i.e. the entire book —
+// twelve imagePrompts, twelve scene fields, outfit, hands, coverMoment, the
+// scene plan. Measured on the stored books: text is ~11% of that JSON. The
+// model was being asked to re-type the other 89% under an instruction not to
+// change it, and it was paid for by the second. The two repair rounds of book
+// fb75a10a emitted 4,317 and 4,421 output tokens to change a 163-character
+// sentence — about 85 tokens per token that needed changing — with reasoning
+// token counts of 15 and 45, which is the proof that almost all of it was
+// transcription and not thought.
+function askedPages(story, indexes) {
+  const pages = story?.pages || [];
+  return indexes
+    .map(i => `  עמוד ${i}: "${String(pages[i]?.text || '').trim()}"`)
+    .join('\n');
+}
+
+// The repair round's answer, merged back. Owner ruling 2026-12-10.
+//
+// It takes the indexes we ASKED about and refuses anything else, because the
+// narrow prompt's whole safety argument is that one page cannot be damaged
+// while another is being fixed: a page we did not ask about is not merged, a
+// page returned twice is not merged, and an empty text is not merged. The
+// fields the old round could silently rewrite — title, subtitle, imagePrompt,
+// outfit, hands, coverMoment — are no longer in the model's hands at all,
+// because they are no longer in its prompt.
+//
+// Returns the lists rather than booleans so the caller can SAY what happened.
+// `missing` is the honest one: a page we asked about and did not get back keeps
+// its old text, and the checker that runs next will find the same fault again.
+function mergeRepairedPages(story, repaired, askedIndexes) {
+  const asked = new Set(askedIndexes);
+  const got   = Array.isArray(repaired?.pages) ? repaired.pages : [];
+  const refused = [];
+  const byIndex = new Map();
+  for (const p of got) {
+    const i    = Number(p?.i);
+    const text = typeof p?.text === 'string' ? p.text.trim() : '';
+    if (!Number.isInteger(i) || !asked.has(i)) { refused.push(`i=${JSON.stringify(p?.i)} was not asked about`); continue; }
+    if (!text)                                 { refused.push(`page ${i} came back empty`); continue; }
+    if (byIndex.has(i))                        { refused.push(`page ${i} came back twice`); continue; }
+    byIndex.set(i, text);
+  }
+  const applied = [];
+  const pages = (story?.pages || []).map((p, i) => {
+    if (!byIndex.has(i)) return p;
+    applied.push(i);
+    return { ...p, text: byIndex.get(i) };
+  });
+  return {
+    story: { ...story, pages },
+    applied,
+    refused,
+    missing: [...asked].filter(i => !byIndex.has(i)),
+  };
 }
 
 export {
   // measurement
-  measure, law3Failures, mergeEditedText, formatMeasurement, measureAgeLanguage, measureTitle, measureGender,
+  measure, law3Failures, mergeEditedText, mergeRepairedPages, pageIndexes, formatMeasurement, measureAgeLanguage, measureTitle, measureGender,
   measureFraming, measureRepetition, findEmotionLabels, findNarratorCalls,
   findPresentTense, findAmbiguousTense, findSoundWords, worstSceneOverlap,
   measurePronounClarity, measureNamedChild,

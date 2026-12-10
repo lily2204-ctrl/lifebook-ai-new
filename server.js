@@ -46,6 +46,7 @@ import {
   law3Rules, law3SampleBlock, buildEditorPrompt, buildFixWordsPrompt,
   measure as measureLaw3, law3Failures, formatMeasurement,
   measureAgeLanguage, findSoundWords, diffWords, mergeEditedText,
+  mergeRepairedPages, pageIndexes,
 } from "./law3.js";
 
 // ── Image model ──────────────────────────────────────────────────────────────
@@ -2086,7 +2087,11 @@ app.post("/webhooks/lemonsqueezy", async (req, res) => {
         await sendBookReadyEmail(paidBook);
         console.log(`[LS Webhook] book ready email sent ✅`);
       } else {
-        console.log(`[LS Webhook] book ${bookId} not complete (missing ${missing.join(",")}) — book ready email will be sent by generate-full STEP 5 if it finishes`);
+        // The fourth and last unlock path. Legacy orders only, but the split
+        // leaves every unpaid book three illustrations short, so all four have
+        // to resume or one of them strands a paying customer.
+        console.log(`[LS Webhook] book ${bookId} missing ${missing.length} illustration(s) — starting the post-payment continuation`);
+        resumeAfterPayment(bookId, "lemonsqueezy order");
       }
     } catch (err) {
       console.error("[LS Webhook] processing failed:", err.message, err.stack);
@@ -2293,7 +2298,13 @@ app.post("/webhooks/shopify", async (req, res) => {
             await sendBookReadyEmail(paidBook);
             console.log(`[Shopify Webhook] book ready email sent`);
           } else {
-            console.log(`[Shopify Webhook] book ${bookId} not complete — ready email left to generate-full STEP 5`);
+            // The payment split (owner ruling 2026-12-10) makes this the normal
+            // case, not the exception: an unpaid book deliberately stops after
+            // the preview three, so the ten remaining illustrations are drawn
+            // HERE, now that the money has arrived. Not awaited — Shopify has
+            // already had its 200 and the illustrations take minutes.
+            console.log(`[Shopify Webhook] book ${bookId} missing ${missing.length} illustration(s) — starting the post-payment continuation`);
+            resumeAfterPayment(bookId, `shopify order ${orderId}`);
           }
         }
       } else {
@@ -2374,7 +2385,11 @@ app.post("/webhooks/gumroad", express.urlencoded({ extended: false, limit: "25mb
         await sendBookReadyEmail(paidBook);
         console.log(`[Gumroad Webhook] book ready email sent ✅`);
       } else {
-        console.log(`[Gumroad Webhook] book ${bookId} generation still in progress — book ready email will be sent by generate-full STEP 5`);
+        // Same continuation as the Shopify path — see resumeAfterPayment().
+        // This webhook serves legacy orders only, but a legacy order that pays
+        // and gets three illustrations is no less stranded than a live one.
+        console.log(`[Gumroad Webhook] book ${bookId} missing ${missing.length} illustration(s) — starting the post-payment continuation`);
+        resumeAfterPayment(bookId, `gumroad sale ${saleId || "(none)"}`);
       }
     } catch (err) {
       console.error("[Gumroad Webhook] processing failed:", err.message, err.stack);
@@ -2397,11 +2412,16 @@ app.post("/api/books/:bookId/unlock", async (req, res) => {
       await sendPaymentConfirmationEmail(unlockedBook);
       // If book already fully generated, also send book ready email.
       // Law 1.2 — cover counts too. See missingIllustrations().
-      if (!missingIllustrations(unlockedBook).length) {
+      const stillMissing = missingIllustrations(unlockedBook);
+      if (!stillMissing.length) {
         await sendBookReadyEmail(unlockedBook);
         console.log(`Unlock: both emails sent to ${unlockedBook?.customerEmail}`);
       } else {
-        console.log(`Unlock: payment confirmation sent, book ready will follow when generation completes`);
+        // The manual unlock is also a payment as far as the split is concerned
+        // — it is the route a local or recovered book takes to its last ten
+        // illustrations. See resumeAfterPayment().
+        console.log(`Unlock: payment confirmation sent; ${stillMissing.length} illustration(s) missing — starting the post-payment continuation`);
+        resumeAfterPayment(req.params.bookId, "manual unlock");
       }
     } catch (emailErr) {
       console.error("Failed to send emails on unlock:", emailErr.message);
@@ -2584,6 +2604,37 @@ setInterval(() => {
   for (const [id, v] of genStage) if (v.at < cutoff) genStage.delete(id);
 }, 10 * 60 * 1000).unref();
 
+// ─── The cover scene prompt ──────────────────────────────────────────────────
+// Law 1.1: the cover is an illustration of the child too. It therefore comes
+// from images.edit on the reference photo, exactly like a page. The old
+// text-to-image cover branch (images.generate from promptCore words) is
+// deleted: it was the one route in the live pipeline that could still ship a
+// cover showing a child nobody recognises, and it broke law 1.3 as well by
+// describing the appearance in words.
+//
+// Owner ruling 2026-12-03: the cover is ONE moment from the story, and the hero
+// appears on it exactly once. The previous version interpolated the WHOLE
+// storyIdea into a single cover prompt — and since a story idea routinely
+// describes several scenes (a kite by day, stars at night, a kitchen), the
+// model obligingly drew all of them: the 2026-12-03 test cover carried a large
+// portrait plus three inset vignettes, four instances of the same child. The
+// old tail said "No character sheet, no multiple poses", which forbids a pose
+// grid but says nothing about a montage, so it was satisfied and silent. Both
+// halves are fixed here — the scene comes from the writer's single chosen
+// coverMoment, and the ban below names montage, collage, vignettes and
+// repeated figures.
+//
+// It reads exactly two story fields, `coverMoment` and `outfit`, and no page
+// text. That is what makes the early start legal — see `earlyCover`.
+function buildCoverScenePrompt(styleLock, story) {
+  const coverMoment = story?.coverMoment || "";
+  const coverOutfit = story?.outfit || "";
+  const coverScene = coverMoment
+    ? `${coverMoment}${coverOutfit && !coverMoment.includes(coverOutfit) ? ` The hero is wearing ${coverOutfit}.` : ""} This is the cover illustration of a children's storybook: one single scene, warm and inviting.`
+    : `The child is the hero of a children's storybook cover, shown in ONE single scene from the story${coverOutfit ? `, wearing ${coverOutfit}` : ""}. Beautiful cover composition, warm magical atmosphere.`;
+  return `${styleLock} ${coverScene} ONE scene only: the hero appears EXACTLY ONCE in the image. NO montage, NO collage, NO inset panels, NO vignettes, NO split panels, NO repeated figures, no character sheet, no multiple poses. Portrait orientation. Compose the frame freely — the scene may use the full height of the portrait. The child's full head, hair, and shoulders visible with clear space above; never cropped at the top. No English text or signs; any visible signage should be blank or in Hebrew. NO text, letters, words, numbers, captions, titles, watermarks, logos, or speech bubbles inside the image.`;
+}
+
 async function runBookGeneration(bookId, opts = {}) {
     try {
       const book = await getBook(bookId);
@@ -2603,6 +2654,16 @@ async function runBookGeneration(bookId, opts = {}) {
       const bookLanguage = book.language || "he";
       const isHebrewBook = bookLanguage === "he" || /[\u0590-\u05FF]/.test(childName + storyIdea);
       console.log(`generate-full [${bookId}]: language=${bookLanguage} (isHebrew=${isHebrewBook}) — imagePrompts always in English`);
+
+      // The cover, started under the editor and collected in STEP 3+4a. Null on
+      // a resume run, where the story already exists and the editing stage it
+      // was meant to overlap with never runs. Declared out here because the
+      // start is inside the STEP 2 block and the collection is not.
+      let earlyCover = null;
+      // The prompt the early cover was actually drawn from, kept so the claim
+      // "the editing stage cannot change the cover" is CHECKED on every book
+      // rather than argued once in a comment. See the collection site.
+      let earlyCoverPrompt = "";
 
       // ── STEP 1 is gone — owner ruling 2026-12-07 ────────────────────────────
       // It was a paid gpt-4o-mini VISION call that described the child's hair,
@@ -2954,6 +3015,59 @@ async function runBookGeneration(bookId, opts = {}) {
             console.error(`generate-full [${bookId}]: ❌ STEP 2 FINAL FAILURE after ${MAX_STORY_ATTEMPTS} attempts — shipping the best of the three: ${generatedBook.pages.length}/12 pages, ${left.length} Latin word(s)${left.length ? ` — ${left.join(", ")}` : ""}, ${heb.length} Hebrew-in-image-field${heb.length ? ` — ${heb.join(", ")}` : ""}${l4 ? `, law 4 ${l4.blocking ? "PASS" : `FAIL — ${l4.failures.join("; ")}`}` : ""}`);
           }
 
+          // ── The cover starts HERE, while the editor works ──────────────────
+          // Owner ruling 2026-12-10: "הכריכה מתחילה ברגע שהסיפור עבר את שער
+          // המבנה, בזמן שהעורך עובד."
+          //
+          // Why it is safe, stated as a dependency and not as a hope: the whole
+          // editing stage below can change exactly three fields, because
+          // mergeEditedText() in law3.js consumes exactly three —
+          // `title`, `subtitle` and `pages[i].text`. The cover prompt reads
+          // neither of those. It reads `coverMoment` and `outfit`, which every
+          // prompt in the stage is told in so many words not to touch ("אל
+          // תיגעי ב-imagePrompt, ב-outfit, ב-hands וב-coverMoment") and which
+          // mergeEditedText discards even when the model disobeys. And the
+          // cover carries no text of its own — the title is typeset over the
+          // image by the viewer and the print module, never drawn into it — so
+          // a word changed on page 4 cannot invalidate it.
+          //
+          // The honest exposure: the law 3 ladder can still BLOCK this book
+          // after the editor (see `law3Blocked`), and then this cover is a
+          // ~$0.05 illustration of a book that will never ship. It is placed
+          // after the structure gate for exactly that reason — a book with 7
+          // pages, or Hebrew in its image fields, or a law 4 failure, never
+          // reaches this line.
+          //
+          // Two runs deliberately do NOT start it: `stopBeforeImages`, whose
+          // entire claim is "nothing was charged", and `dumpPromptsOnly`, which
+          // never gets here at all. A gate that spends $0.05 while announcing
+          // that it spent nothing is a lie in the log.
+          if (!opts.stopBeforeImages && generatedBook?.pages?.length && croppedPhoto) {
+            const coverStory  = generatedBook;
+            const coverPrompt = buildCoverScenePrompt(buildStyleLock(illustrationStyle), coverStory);
+            earlyCoverPrompt  = coverPrompt;
+            console.log(`generate-full [${bookId}]: cover STARTED EARLY ${elapsed()} — in parallel with the editing stage. coverMoment=${coverStory.coverMoment ? `"${String(coverStory.coverMoment).slice(0, 70)}..."` : "(none — generic cover scene)"}`);
+            // Resolves to null on any failure and never rejects: an unawaited
+            // rejection here would take the whole process down over an
+            // illustration that STEP 3+4a is perfectly capable of redrawing.
+            earlyCover = (async () => {
+              try {
+                const refRes = await fetch(croppedPhoto);
+                if (!refRes.ok) throw new Error(`reference photo HTTP ${refRes.status}`);
+                const refBuf = Buffer.from(await refRes.arrayBuffer());
+                if (!refBuf.length) throw new Error("reference photo downloaded as 0 bytes");
+                const resp = await Promise.race([
+                  generatePageImageV2(refBuf, coverPrompt),
+                  new Promise((_, reject) => setTimeout(() => reject(new Error("early cover timed out after 180s")), 180000)),
+                ]);
+                return await normalizeImageToBase64(resp?.data?.[0]);
+              } catch (err) {
+                console.warn(`generate-full [${bookId}]: the early cover failed — ${err.message}. STEP 3+4a will draw the cover in the ordinary way; nothing is lost but the head start.`);
+                return null;
+              }
+            })();
+          }
+
           // ── STEP 2b: editor pass, then the targeted replacement stage ──────
           // Law 3 "האכיפה": a mandatory second reading as a children's-book
           // copy editor, which fixes the prose without touching the plot. Then
@@ -3017,18 +3131,51 @@ async function runBookGeneration(bookId, opts = {}) {
                 console.log(`generate-full [${bookId}]: STEP 2b replacement round ${round} — ${al.hard.length} hard, ${al.hardAmbiguous.length} ambiguous, ${sounds.length} sound, ${al.tooLong.length} long (max ${al.limits.max}w) — ${asked.join(", ")}`);
                 setGenStage(bookId, "editing", `round ${round}`);
                 const before = generatedBook;
+                // The indexes this round is allowed to change. Computed here,
+                // from the same four findings the prompt is built from, and
+                // handed to the merge — so "it may only touch the pages it was
+                // asked about" is enforced by the engine and is not a rule the
+                // model is trusted to keep.
+                const askedPageIndexes = pageIndexes({ hard: al.hard, ambiguous: al.hardAmbiguous, sounds, tooLong: al.tooLong });
                 const fixed = await callWriterJson(
                   EDITOR_MODEL,
                   buildFixWordsPrompt({ story: generatedBook, hard: al.hard, ambiguous: al.hardAmbiguous, sounds, tooLong: al.tooLong, childAge, bookLanguage }),
                   `fix${round}`, bookId);
-                if (!Array.isArray(fixed.pages) || fixed.pages.length !== generatedBook.pages.length) {
-                  console.warn(`generate-full [${bookId}]: ⚠️ STEP 2b replacement round ${round} returned ${fixed?.pages?.length ?? 0} pages — round discarded`);
+                // The old guard required `fixed.pages.length` to equal the
+                // whole book's page count, because the whole book used to be
+                // sent and returned. The round now sends only the pages with a
+                // finding on them and gets only those back, so the question is
+                // no longer "how many pages" but "which ones" — answered by
+                // mergeRepairedPages against askedPageIndexes.
+                const merge = mergeRepairedPages(generatedBook, fixed, askedPageIndexes);
+                if (merge.refused.length) {
+                  console.warn(`generate-full [${bookId}]: ⚠️ STEP 2b replacement round ${round} — ${merge.refused.length} returned page(s) REFUSED and not merged: ${merge.refused.join(" | ")}`);
+                }
+                if (!merge.applied.length) {
+                  console.warn(`generate-full [${bookId}]: ⚠️ STEP 2b replacement round ${round} asked about page(s) ${askedPageIndexes.join(", ")} and got nothing usable back — round discarded`);
                   break;
                 }
-                generatedBook = mergeEditedText(generatedBook, fixed);
+                generatedBook = merge.story;
                 const d = diffWords(before, generatedBook, childAge);
                 const after = measureAgeLanguage(generatedBook.pages, childAge);
-                console.log(`generate-full [${bookId}]: STEP 2b replacement round ${round} done — gone: ${d.removed.join(", ") || "—"} | new: ${d.added.join(", ") || "—"} | hard left ${after.hard.length}, long left ${after.tooLong.length}`);
+                console.log(`generate-full [${bookId}]: STEP 2b replacement round ${round} done — asked ${askedPageIndexes.length} page(s) [${askedPageIndexes.join(", ")}], changed ${merge.applied.length} [${merge.applied.join(", ")}]${merge.missing.length ? `, no answer for [${merge.missing.join(", ")}]` : ""} — gone: ${d.removed.join(", ") || "—"} | new: ${d.added.join(", ") || "—"} | hard left ${after.hard.length}, long left ${after.tooLong.length}`);
+
+                // (d) Owner ruling 2026-12-10: "דילוג על סבב שהחזיר טקסט זהה
+                // בית־בבית." A round that returned the text it was given
+                // taught us one thing — this model, on this text, with this
+                // instruction, has nothing to add — and round 2 is the same
+                // model, the same text and the same instruction. Measured on
+                // book fb75a10a: fix1 67s and fix2 71s, both byte-identical,
+                // both reporting "gone: — | new: —", then editor2 160s, and
+                // the ladder ended up shipping the pre-edit text anyway. 138
+                // seconds of a mother's wait for a text that did not move one
+                // character. The comparison is on the page texts only, since
+                // those are the only thing the round may change.
+                const textOf = s => (s.pages || []).map(p => p.text || "").join("\u0000");
+                if (textOf(before) === textOf(generatedBook)) {
+                  console.warn(`generate-full [${bookId}]: STEP 2b replacement round ${round} returned text IDENTICAL to what it was given — the remaining round(s) are skipped. The same model with the same instruction on the same text has nothing further to change; the ladder decides from here.`);
+                  break;
+                }
                 if (after.hard.length) {
                   // By name, per the owner ruling — a surviving word is never
                   // reported as a count.
@@ -3336,10 +3483,30 @@ async function runBookGeneration(bookId, opts = {}) {
       // and the stage says so too. Resuming is the ordinary resume run: the
       // story is in the database, the page slots are empty, so POSTing
       // generate-full again without the flag illustrates exactly this plan.
+      //
+      // The status goes through setGenerationStatus, not updateBookField. It
+      // used to be `updateBookField(bookId, { generationStatus: ... })` — and
+      // `generationStatus` is not one of the keys updateBookField maps to a
+      // column, so that call wrote nothing but `updated_at`. The stop was
+      // therefore SILENT, which is the one thing it was written not to be.
+      // Proved on book 7ba647d3 (2026-12-09): the gate stopped — no cover, no
+      // page images — and its generated_book has no generationStatus key at
+      // all, while every book that finished normally has one. The tool that
+      // polls for the value (tools/debug/final-check.mjs) could only ever have
+      // timed out waiting for it.
       if (opts.stopBeforeImages) {
         console.log(`generate-full [${bookId}]: STOPPED BEFORE IMAGES by request ${elapsed()}. The story, the scene plan and the director plan are saved; no illustration was generated and nothing was charged. Re-POST generate-full without stopBeforeImages to illustrate this exact plan.`);
         setGenStage(bookId, "stopped_before_images");
-        await updateBookField(bookId, { generationStatus: "stopped_before_images" });
+        // Re-read rather than reuse `book`: the story was saved after `book`
+        // was fetched, so `book.generatedBook` is the EMPTY pre-story value and
+        // writing it back would delete the very plan this gate exists to show.
+        // (`generatedBook` itself is scoped to the STEP 2 try block and is not
+        // in scope here — the same shape of mistake as the `book is not
+        // defined` bug recorded in the FATAL catch below.)
+        const stopBook = await getBookLight(bookId);
+        await setGenerationStatus(bookId, stopBook?.generatedBook, {
+          generationStatus: "stopped_before_images",
+        });
         return;
       }
 
@@ -3586,16 +3753,47 @@ async function runBookGeneration(bookId, opts = {}) {
       // montage, so it was satisfied and silent. Both halves are fixed here —
       // the scene now comes from the writer's single chosen coverMoment, and the
       // ban below names montage, collage, vignettes and repeated figures.
-      const coverMoment = bookBeforeImgs.generatedBook?.coverMoment || "";
-      const coverOutfit = bookBeforeImgs.generatedBook?.outfit || "";
-      const coverScene = coverMoment
-        ? `${coverMoment}${coverOutfit && !coverMoment.includes(coverOutfit) ? ` The hero is wearing ${coverOutfit}.` : ""} This is the cover illustration of a children's storybook: one single scene, warm and inviting.`
-        : `The child is the hero of a children's storybook cover, shown in ONE single scene from the story${coverOutfit ? `, wearing ${coverOutfit}` : ""}. Beautiful cover composition, warm magical atmosphere.`;
-      const coverScenePrompt = `${styleLock} ${coverScene} ONE scene only: the hero appears EXACTLY ONCE in the image. NO montage, NO collage, NO inset panels, NO vignettes, NO split panels, NO repeated figures, no character sheet, no multiple poses. Portrait orientation. Compose the frame freely — the scene may use the full height of the portrait. The child's full head, hair, and shoulders visible with clear space above; never cropped at the top. No English text or signs; any visible signage should be blank or in Hebrew. NO text, letters, words, numbers, captions, titles, watermarks, logos, or speech bubbles inside the image.`;
+      // The prompt itself lives in buildCoverScenePrompt(), at module level,
+      // because since 2026-12-10 it is built from TWO places — here and the
+      // early start under the editor — and "the same cover either way" is the
+      // whole correctness argument for starting early. One function makes that
+      // a fact instead of a promise two copies have to keep.
+      const coverScenePrompt = buildCoverScenePrompt(styleLock, bookBeforeImgs.generatedBook);
 
       let haveCover = !!bookBeforeImgs.coverImage;
 
       async function generateCoverImage() {
+        // The early start, collected. By the time the pipeline reaches here the
+        // call has usually been in flight for the whole editing stage, so this
+        // await costs nothing. Taken ONCE: `earlyCover` is cleared on
+        // collection, so the recovery round that follows a failure draws a
+        // fresh cover instead of awaiting a promise that already resolved
+        // empty.
+        if (earlyCover) {
+          const started = earlyCover;
+          earlyCover = null;
+          // The argument for starting early, re-proved on this book: the early
+          // prompt and the prompt the pipeline would build NOW, after the
+          // editor, the law 3 ladder and the art director have all had the
+          // story, must be the same string. They are built from `coverMoment`
+          // and `outfit`, and nothing in those three stages writes either —
+          // mergeEditedText() merges only title/subtitle/text, and
+          // applyDirection() returns `{ ...story, pages }`. If they ever
+          // differ, the premise is broken, not the cover: the early image is
+          // thrown away and the cover is redrawn from the current prompt. A
+          // string comparison is certain, so it is allowed to decide.
+          if (earlyCoverPrompt && earlyCoverPrompt !== coverScenePrompt) {
+            console.error(`generate-full [${bookId}]: ⚠️ THE EARLY COVER IS DISCARDED — the cover prompt CHANGED during the editing stage, which is not supposed to be possible. The early image (~$0.05) is thrown away and the cover is redrawn from the current prompt. early=${earlyCoverPrompt.length} chars, now=${coverScenePrompt.length} chars.`);
+            await started.catch(() => {});
+          } else {
+            const early = await started.catch(() => null);
+            if (early) {
+              console.log(`generate-full [${bookId}]: cover collected from the early start ${elapsed()} — it was drawn while the editor was working`);
+              return early;
+            }
+            console.warn(`generate-full [${bookId}]: the early cover produced nothing — drawing the cover now instead`);
+          }
+        }
         const resp = await Promise.race([
           generatePageImageV2(referenceBuffer, coverScenePrompt),
           new Promise((_, reject) => setTimeout(() => reject(new Error("cover timed out after 180s")), 180000))
@@ -3636,21 +3834,141 @@ async function runBookGeneration(bookId, opts = {}) {
 
       console.log(`generate-full [${bookId}]: STEP 3+4a done — cover + priority images saved ${elapsed()}`);
 
+      // ── The recovery round — law 1.2, nothing is skipped silently ───────────
+      // Owner ruling 2026-12-02: before a book may be declared failed it gets
+      // one more dedicated round on the illustrations that are still missing —
+      // and only those. Each of them has already had 3 attempts inside
+      // generatePageImageWithRetry; this round is sequential rather than
+      // batched so a rate limit or a transient filter has room to clear.
+      //
+      // It takes a SCOPE because the payment split (below) creates two finish
+      // lines, and each one has to be whole before it is shown to anyone: the
+      // preview is cover + pages 0,1, and the book is cover + all 12. Same
+      // code, same attempt budget, called twice.
+      function listMissing(scope) {
+        const m = [];
+        if (!haveCover) m.push("cover");
+        for (const i of scope) if (!fullImages[i]) m.push(i);
+        return m;
+      }
+      async function recoverMissing(scope, label) {
+        let missing = listMissing(scope);
+        if (!missing.length) return missing;
+        console.warn(`generate-full [${bookId}]: ${label} RECOVERY — ${missing.length} illustration(s) missing [${missing.join(", ")}] ${elapsed()}, running one more round on those only`);
+        if (!haveCover) {
+          try {
+            const base64 = await generateCoverImage();
+            if (base64) {
+              await saveCoverImage(base64);
+              console.log(`generate-full [${bookId}]: ${label} — cover recovered`);
+            }
+          } catch (err) {
+            console.error(`generate-full [${bookId}]: ${label} — cover recovery failed: ${err.message}`);
+          }
+        }
+        for (const pageIndex of missing.filter(m => m !== "cover")) {
+          try {
+            const base64 = await generatePageImageWithRetry(pageIndex);
+            if (base64) {
+              await savePageImage(pageIndex, base64);
+              console.log(`generate-full [${bookId}]: ${label} — page-${pageIndex} recovered`);
+            }
+          } catch (err) {
+            console.error(`generate-full [${bookId}]: ${label} — page-${pageIndex} recovery failed: ${err.message}`);
+          }
+        }
+        missing = listMissing(scope);
+        console.log(`generate-full [${bookId}]: ${label} done ${elapsed()} — ${missing.length ? `still missing [${missing.join(", ")}]` : "all illustrations recovered"}`);
+        return missing;
+      }
+
+      const allPages = pages.map((_, i) => i);
+      const story    = bookBeforeImgs.generatedBook;
+
+      // ── The payment split — owner ruling 2026-12-10 ─────────────────────────
+      // Until today a book drew all 13 illustrations (~$0.70) before anyone had
+      // paid for any of them. The preview needs three: the cover and pages 0
+      // and 1 — exactly what public/preview.js waits for before it enables the
+      // pay button. Those three cost ~$0.16. The remaining ten are drawn when
+      // the money arrives.
+      //
+      // The stop is not a new mechanism. generate-full is already resume-safe —
+      // a story that exists is not rewritten and a filled image slot is not
+      // redrawn — so the webhook simply calls it again and the run picks up at
+      // page 2. That is the same path tools/debug/final-check.mjs `draw` has
+      // been exercising since 2026-12-09.
+      //
+      // The preview three are made whole BEFORE the stop. A preview missing its
+      // cover is a failed book under law 1.2 whether ten more pages follow or
+      // not, and finding that out now saves both the mother's wait and ten
+      // illustrations on a book that was never going to ship.
+      const previewMissing = await recoverMissing([0, 1], "PREVIEW");
+      if (previewMissing.length) {
+        await setGenerationStatus(bookId, story, {
+          generationStatus: "failed",
+          failedPages: previewMissing,
+          generationFailedAt: new Date().toISOString(),
+        });
+        setGenStage(bookId, "failed", `preview illustrations missing: ${previewMissing.join(", ")}`);
+        await alertOwnerBookFailed(bookId, childName, previewMissing,
+          `the preview illustrations (cover + pages 0,1) could not be produced after the retry and recovery rounds — the remaining ${pages.length - 2} were not attempted and nothing further was charged`);
+        console.error(`generate-full [${bookId}]: PREVIEW FAILED ${elapsed()} — book stopped before the paid stage`);
+        return;
+      }
+
+      // The gate reads the database, not a flag passed in by the caller: the
+      // mother pays minutes after the run starts, from a completely different
+      // process (the Shopify webhook), so the only current answer lives in the
+      // row. getBookLight is enough — purchase_unlocked is not an image column.
+      //
+      // PAYMENT_SPLIT=false turns the split off and restores one continuous
+      // run. It exists for the private local engine, where there is no
+      // checkout and no webhook and every book is "unpaid" forever. The
+      // DEFAULT is on, because the default has to be the one that cannot spend
+      // money by accident: the worst case of the split being on is a book that
+      // stops at three illustrations and says so loudly in the log and in the
+      // status; the worst case of it being off is $0.54 spent on a book nobody
+      // bought.
+      const splitAtPayment = process.env.PAYMENT_SPLIT !== "false";
+      if (splitAtPayment) {
+        const payState = await getBookLight(bookId);
+        if (payState?.purchaseUnlocked !== true) {
+          await setGenerationStatus(bookId, story, {
+            generationStatus: "awaiting_payment",
+            previewReadyAt: new Date().toISOString(),
+            pagesPending: allPages.filter(i => !fullImages[i]),
+          });
+          setGenStage(bookId, "awaiting_payment");
+          console.log(`generate-full [${bookId}]: PREVIEW READY ${elapsed()} — cover + pages 0,1 drawn, ${allPages.filter(i => !fullImages[i]).length} pages waiting for payment. resumeAfterPayment() continues this exact book when the webhook unlocks it.`);
+          return;
+        }
+        console.log(`generate-full [${bookId}]: already paid — continuing straight into the remaining ${allPages.filter(i => !fullImages[i]).length} pages without stopping`);
+      } else {
+        console.log(`generate-full [${bookId}]: PAYMENT_SPLIT=false — one continuous run, all ${pages.length + 1} illustrations in this pass`);
+      }
+
       // שלב 4ב: שאר התמונות — במקביל, כל תמונה נשמרת מיד כשמוכנה
       const remaining = [];
       for (let i = 2; i < pages.length; i++) {
         if (!fullImages[i]) remaining.push(i);
       }
 
-      // 6 instead of 5 — owner request 2026-12-07. Stated honestly: with 12
-      // pages, 10 illustrations remain here, so this is 6+4 where it used to be
-      // 5+5 — still two waves, so the saving is only the difference between the
-      // slowest image of a wave of 4 and of a wave of 5. It is not a halving.
-      // The reason to raise it at all is that it costs nothing and the 429 wait
-      // added in generatePageImageV2 now absorbs the extra concurrency instead
-      // of failing a page. Raising it further should wait until a 429 has
-      // actually been observed and the wait seen to work.
-      const BATCH_SIZE = 6;
+      // 10 — owner ruling 2026-12-10: the post-payment stage is ONE wave.
+      // Stated honestly, with the history, because the number has now moved
+      // twice: 5 → 6 (2026-12-07) → 10. At 5 and at 6 this loop ran two waves,
+      // so its duration was the slowest image of wave A plus the slowest of
+      // wave B. At 10 there is one wave and the duration is the slowest single
+      // image — which is where the minutes come from, not from the batch size
+      // being "bigger".
+      //
+      // What makes 10 safe is not optimism, it is the 429 wait inside
+      // generatePageImageV2 (ratelimit.js): a rate-limited call now sleeps for
+      // the interval the API itself asks for and retries, up to 6 attempts,
+      // instead of failing the page. A 429 has still never actually been
+      // OBSERVED on this account, so this raise is the first real test of that
+      // wait. If one shows up, it shows up in the log as a wait, not as a hole
+      // in the book — and STEP 4c is behind it either way.
+      const BATCH_SIZE = 10;
       for (let batchStart = 0; batchStart < remaining.length; batchStart += BATCH_SIZE) {
         const batch = remaining.slice(batchStart, batchStart + BATCH_SIZE);
 
@@ -3669,53 +3987,13 @@ async function runBookGeneration(bookId, opts = {}) {
         }));
       }
 
-      // ── STEP 4c: Recovery round — law 1.2, nothing is skipped silently ───────
-      // Owner ruling 2026-12-02: before a book may be declared failed it gets one
-      // more dedicated round on the illustrations that are still missing — and
-      // only those. Each of them has already had 3 attempts inside
-      // generatePageImageWithRetry; this round is sequential rather than batched
-      // so a rate limit or a transient filter has room to clear.
-      function listMissing() {
-        const m = [];
-        if (!haveCover) m.push("cover");
-        for (let i = 0; i < pages.length; i++) if (!fullImages[i]) m.push(i);
-        return m;
-      }
-
-      let missing = listMissing();
-      if (missing.length) {
-        console.warn(`generate-full [${bookId}]: STEP 4c RECOVERY — ${missing.length} illustration(s) missing [${missing.join(", ")}] ${elapsed()}, running one more round on those only`);
-        if (!haveCover) {
-          try {
-            const base64 = await generateCoverImage();
-            if (base64) {
-              await saveCoverImage(base64);
-              console.log(`generate-full [${bookId}]: STEP 4c — cover recovered`);
-            }
-          } catch (err) {
-            console.error(`generate-full [${bookId}]: STEP 4c — cover recovery failed: ${err.message}`);
-          }
-        }
-        for (const pageIndex of missing.filter(m => m !== "cover")) {
-          try {
-            const base64 = await generatePageImageWithRetry(pageIndex);
-            if (base64) {
-              await savePageImage(pageIndex, base64);
-              console.log(`generate-full [${bookId}]: STEP 4c — page-${pageIndex} recovered`);
-            }
-          } catch (err) {
-            console.error(`generate-full [${bookId}]: STEP 4c — page-${pageIndex} recovery failed: ${err.message}`);
-          }
-        }
-        missing = listMissing();
-        console.log(`generate-full [${bookId}]: STEP 4c done ${elapsed()} — ${missing.length ? `still missing [${missing.join(", ")}]` : "all illustrations recovered"}`);
-      }
+      // ── STEP 4c: the same recovery round, now over the whole book ───────────
+      const missing = await recoverMissing(allPages, "STEP 4c");
 
       // ── STEP 5: Verdict, then the "book ready" email ─────────────────────────
       // A book missing even one illustration is a FAILED book and is never
       // emailed as ready. This reverses fixed-bug #48, which allowed up to 2
       // missing images through — by owner ruling 2026-12-02, under law 1.2.
-      const story = bookBeforeImgs.generatedBook;
       if (missing.length) {
         await setGenerationStatus(bookId, story, {
           generationStatus: "failed",
@@ -3775,6 +4053,88 @@ async function runBookGeneration(bookId, opts = {}) {
         console.error(`generate-full [${bookId}]: could not even record the failure: ${statusErr.message}`);
       }
     }
+}
+
+// ─── The post-payment continuation ───────────────────────────────────────────
+// Owner ruling 2026-12-10. The split above stops an unpaid book after the
+// preview three. This is the other half of it: the moment the money lands, the
+// same book carries on from page 2. Called from every path that unlocks a book
+// — the Shopify webhook, the legacy Gumroad webhook, and the manual unlock
+// endpoint — because a split that resumes on only one of them would strand a
+// paying customer on three illustrations.
+//
+// "A failure here must be LOUD" was the explicit instruction, and it is the
+// reason this wrapper exists at all instead of a bare runBookGeneration() call.
+// Three distinct silences are closed:
+//
+//   1. runBookGeneration swallows its own throws — its catch records the
+//      failure and returns normally. So `await` returning is not evidence of
+//      success. This function therefore re-reads the row and MEASURES the
+//      illustrations with missingIllustrations(), the same function the
+//      webhooks use. A verdict, not a hope.
+//   2. A throw escaping before that measurement — a dead database, a bad
+//      bookId — would otherwise be an unhandled rejection in a detached
+//      promise, i.e. a line in a log and a customer who paid for nothing.
+//   3. Two webhook deliveries for one order (Shopify retries) would start the
+//      book twice and pay twice for the same ten illustrations. `resuming`
+//      holds the bookIds already in flight in this process.
+//
+// It is deliberately NOT awaited by the webhooks: Shopify needs its 200 back,
+// and the illustrations take minutes.
+const resuming = new Set();
+async function resumeAfterPayment(bookId, source) {
+  if (resuming.has(bookId)) {
+    console.log(`resume-after-payment [${bookId}]: already running (from ${source}) — ignoring the duplicate trigger`);
+    return;
+  }
+  resuming.add(bookId);
+  const t0 = Date.now();
+  try {
+    // getBook, not getBookLight: the light read drops cover_image and
+    // full_images, and missingIllustrations() looks at exactly those two — it
+    // would have reported every illustration missing on every book.
+    const before  = await getBook(bookId);
+    const missing = missingIllustrations(before);
+    console.log(`resume-after-payment [${bookId}]: triggered by ${source} — ${missing.length} illustration(s) still to draw [${missing.join(", ") || "none"}]`);
+    if (!missing.length) {
+      console.log(`resume-after-payment [${bookId}]: nothing to draw — the book was already whole`);
+      return;
+    }
+
+    await runBookGeneration(bookId);
+
+    // The verdict, measured off the row — see silence #1 above.
+    const after      = await getBook(bookId);
+    const stillShort = missingIllustrations(after);
+    const secs       = Math.round((Date.now() - t0) / 1000);
+    if (stillShort.length) {
+      await setGenerationStatus(bookId, after?.generatedBook, {
+        generationStatus: "failed",
+        failedPages: stillShort,
+        generationFailedAt: new Date().toISOString(),
+      });
+      await alertOwnerBookFailed(bookId, after?.childName, stillShort,
+        `PAID book — the post-payment continuation finished after ${secs}s and ${stillShort.length} illustration(s) are still missing. The customer has paid and has no book.`);
+      return;
+    }
+    console.log(`resume-after-payment [${bookId}]: complete after ${secs}s — all ${(after.generatedBook?.pages?.length || 0) + 1} illustrations present`);
+  } catch (err) {
+    console.error(`resume-after-payment [${bookId}]: THREW — ${err.message}`, err.stack?.split("\n")[1] || "");
+    try {
+      const sofar = await getBookLight(bookId);
+      await setGenerationStatus(bookId, sofar?.generatedBook, {
+        generationStatus: "failed",
+        failedPages: [],
+        generationFailedAt: new Date().toISOString(),
+      });
+      await alertOwnerBookFailed(bookId, sofar?.childName, [],
+        `PAID book — the post-payment continuation threw before it could finish: ${err.message}`);
+    } catch (statusErr) {
+      console.error(`resume-after-payment [${bookId}]: could not even record the failure: ${statusErr.message}`);
+    }
+  } finally {
+    resuming.delete(bookId);
+  }
 }
 
 app.post("/api/books/:bookId/generate-full", async (req, res) => {
