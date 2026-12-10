@@ -456,9 +456,21 @@ function isHard(w, age) {
   return null;
 }
 
+// The terminator may sit INSIDE the closing quote. Measured 2026-12-10 in the
+// editor experiment: both arms came back with `...יבוא." אמא שמה את התפוחים`,
+// the splitter saw `"` before the space instead of `.`, glued the two sentences
+// into one 15-word sentence, and law3Failures:771 BLOCKED on it. Neither was a
+// long sentence. The source book passed only because its writer happened to put
+// a comma inside the quote (`יבוא," היא אמרה`) and the period outside.
+//
+// So one optional closing mark is allowed between the terminator and the space.
+// The residual risk runs the permissive way — `"גדול." היא צעקה` is an
+// attribution and arguably one sentence, and is now counted as two, i.e. two
+// short sentences instead of one longer one. That direction is the right one to
+// err in: a count that blocks must only block on certainty.
 function splitSentences(text) {
   return String(text || '')
-    .split(/(?<=[.!?…])\s+|\n+/)
+    .split(/(?<=[.!?…]["'״”’»)\]]?)\s+|\n+/)
     .map(s => s.replace(/^[״"'“„\s]+|[״"'”\s]+$/g, '').trim())
     .filter(s => s.length > 1);
 }
