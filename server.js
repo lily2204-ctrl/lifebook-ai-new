@@ -3087,9 +3087,15 @@ async function runBookGeneration(bookId, opts = {}) {
             setGenStage(bookId, "editing");
             try {
               const preEdit = generatedBook;
+              // The editor is handed the checker's findings from BEFORE she
+              // reads — owner ruling 2026-12-10 — so "don't touch a page that
+              // has no problem" stops being an instruction she has to guess at
+              // and becomes a list of page numbers. Free: measureLaw3 is pure
+              // Hebrew string work, no model call.
+              const beforeEdit = measureLaw3(generatedBook, childName, childGender, childAge);
               const edited = await callWriterJson(
                 EDITOR_MODEL,
-                buildEditorPrompt({ story: generatedBook, childName, childAge, childGender, bookLanguage }),
+                buildEditorPrompt({ story: generatedBook, childName, childAge, childGender, bookLanguage, measurement: beforeEdit }),
                 "editor", bookId);
               // The editor now returns only the pages it changed (owner ruling
               // 2026-12-10), so "12 pages back" is no longer the test of a good
@@ -3215,9 +3221,14 @@ async function runBookGeneration(bookId, opts = {}) {
               if (!finalLaw3.blocking) {
                 console.warn(`generate-full [${bookId}]: ⚠️ law 3 ladder rung 1 — one extra editor round`);
                 setGenStage(bookId, "editing", "law 3 extra round");
+                // Rung 1 gets `finalLaw3` — the measurement of the text it is
+                // about to read, i.e. the failures that are still there after
+                // the first editor pass. This is the rung where the findings
+                // list matters most: the round exists to fix named failures,
+                // and without them it re-reads the whole book looking for them.
                 const again = await callWriterJson(
                   EDITOR_MODEL,
-                  buildEditorPrompt({ story: generatedBook, childName, childAge, childGender, bookLanguage }),
+                  buildEditorPrompt({ story: generatedBook, childName, childAge, childGender, bookLanguage, measurement: finalLaw3 }),
                   "editor2", bookId);
                 const rm = mergeEditedPages(generatedBook, again);
                 if (rm.refused.length) {

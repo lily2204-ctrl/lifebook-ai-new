@@ -1013,7 +1013,130 @@ function law3SampleBlock(bookLanguage = 'he') {
 // sanitiser, the harness does not. law3Rules is the shared part; a shared
 // "writer prompt" would have to be one or the other and would be a lie.
 
-function buildEditorPrompt({ story, childName, childAge, childGender, bookLanguage = 'he' }) {
+// The checker's own findings, attributed to the page each one sits on — so the
+// editor can be told which pages were ALREADY measured clean and left alone.
+//
+// Owner ruling 2026-12-10, after the minimal-change instruction still touched
+// 8 of 12 pages of a book that passed every check before editing: "מאשרת לתת
+// לו את מדידת חוק 3 מלפני העריכה, כדי שיידע אילו עמודים כבר נקיים."
+//
+// The hard part is not the listing, it is the HONESTY of the "clean" claim.
+// Three of law 3's blocking clauses are measured over the whole book and carry
+// no page index — emotion labels, narrator calls and present-tense narration
+// are found in the twelve page texts joined together. If those were simply
+// omitted, a page carrying an emotion label would be announced to the editor as
+// clean and told not to touch it. That is the invisible-count failure in its
+// purest form: the instruction would make the gate's own finding unfixable.
+//
+// So every whole-book finding is RE-LOCATED by searching the page texts for the
+// exact string the finder returned, and anything that cannot be pinned to a
+// page goes to `unplaced`. The "clean" list is offered ONLY when `unplaced` is
+// empty. A measurement that cannot account for all of itself gets no say.
+//
+// Deliberately NOT included: the framing gate (it measures `imagePrompt`
+// framing distribution, a field the editor is never sent and cannot change) and
+// requirement 19's static adult (the prompt already tells the editor it is out
+// of her hands because fixing it changes the scene).
+function editorPageNotes(m, pages = []) {
+  const byPage = new Map();
+  const global = [];        // real findings that are about the title, not a page
+  const unplaced = [];      // findings that could not be pinned to a page
+  const add = (i, note) => {
+    if (!Number.isInteger(i) || i < 0 || i >= pages.length) { unplaced.push(note); return; }
+    if (!byPage.has(i)) byPage.set(i, []);
+    byPage.get(i).push(note);
+  };
+  // A whole-book finding, placed by RE-RUNNING ITS OWN FINDER on each page and
+  // keeping the pages that return the same value.
+  //
+  // Not by substring search, which was the first attempt and was wrong:
+  // findNarratorCalls returns `narration "!"` — a description of what it found,
+  // not text that appears anywhere in the book — so `includes` matched nothing
+  // and every narrator-call failure cancelled the whole clean list. Re-running
+  // the finder also survives stripDialogue, which the mark-in-narration check
+  // depends on and a substring search cannot see.
+  //
+  // A value the per-page runs do not reproduce goes to `unplaced`. That is not
+  // a theoretical branch: the whole-book run strips dialogue over the twelve
+  // texts joined, so a page that opens a quote and never closes it can strip
+  // differently alone than in company. When that happens the finding is
+  // reported without a page and the clean list is withheld — the measurement
+  // says "I cannot account for this", which is the only honest answer.
+  const relocate = (finder, values, note) => {
+    [...new Set(values)].forEach(v => {
+      const hits = pages.map((p, i) => i).filter(i => finder(String(pages[i]?.text || '')).includes(v));
+      if (!hits.length) { unplaced.push(`${note(v)} — הבודק מצא אותו על הספר כולו ולא על עמוד בודד`); return; }
+      hits.forEach(i => add(i, note(v)));
+    });
+  };
+
+  if (m.pages !== 12) unplaced.push(`${m.pages}/12 עמודים`);
+  relocate(findEmotionLabels, m.emotion, w => `תווית רגש "${w}"`);
+  relocate(findNarratorCalls, m.narrator, w => `קריאת מספר — ${w}`);
+  relocate(findPresentTense, m.present,  w => `הווה בקריינות "${w}"`);
+  // measureGender returns labels, not indexes. The label is built in this same
+  // file as `עמ' ${i}: ...`, and a label that does not match goes to unplaced
+  // rather than to a guess — so a change to that format shows up as a
+  // suppressed "clean" list, not as a page wrongly declared clean.
+  (m.gender?.mismatches || []).forEach(label => {
+    const mm = /^עמ' (\d+):\s*(.*)$/.exec(label);
+    if (mm) add(Number(mm[1]), `אי-התאמת מין — ${mm[2]}`);
+    else unplaced.push(`אי-התאמת מין — ${label}`);
+  });
+  (m.outOfRange || []).forEach(x => add(x.i, `אורך העמוד ${x.w} מילים, מחוץ לתקן ${m.range[0]}–${m.range[1]}`));
+  (m.ageLang?.tooLong || []).forEach(x => add(x.i, `משפט בן ${x.w} מילים (המותר ${m.ageLang.limits.max}): "${x.s}"`));
+  (m.ageLang?.hard || []).forEach(x => add(x.i, `מילה קשה "${x.w}"`));
+  (m.ageLang?.hardAmbiguous || []).forEach(x => add(x.i, `מילה שאפשר שהיא קשה "${x.w}" — שיקול דעתך`));
+  // Over the limit on AVERAGE while no single sentence is over the maximum can
+  // only be fixed by shortening sentences on pages that have no finding of
+  // their own. It therefore cancels the clean list by construction.
+  if (m.ageLang && m.ageLang.mean > m.ageLang.limits.mean) {
+    unplaced.push(`ממוצע המשפט בספר ${m.ageLang.mean} > ${m.ageLang.limits.mean} — פיצול משפטים נדרש גם בעמודים שאין בהם ממצא`);
+  }
+  (m.pronounClarity?.hits || []).forEach(h => add(h.i, `כינוי "${h.pronoun}" שיכול להתייחס ל"${h.other}"`));
+  (m.sounds || []).forEach(x => add(x.i, `מילת צליל חשודה "${x.w}" (${x.why})`));
+  (m.namedChild?.childWord || []).forEach(x => add(x.i, `"${x.w}" במקום שם הגיבור/ה`));
+  (m.namedChild?.inverted || []).forEach(x => add(x.i, `סדר מילים ספרותי — "${x.w}" לפני השם`));
+  (m.rep?.dupOpenings || []).forEach(w => {
+    const hits = pages.map((p, i) => i).filter(i => String(pages[i]?.text || '').trim().split(/\s+/)[0] === w);
+    if (hits.length < 2) { unplaced.push(`פתיחה כפולה "${w}"`); return; }
+    hits.forEach(i => add(i, `פתיחה כפולה "${w}" (גם בעמ' ${hits.filter(x => x !== i).join(', ')})`));
+  });
+  if (!m.title?.pass) global.push(...(m.title.reasons || []));
+
+  const clean = pages.map((p, i) => i).filter(i => !byPage.has(i));
+  return { byPage, global, unplaced, clean, trustworthy: unplaced.length === 0 };
+}
+
+// The findings block that goes into the editor prompt. Empty string when no
+// measurement was handed in, so every caller that does not pass one gets
+// byte-for-byte the prompt it got before this existed.
+function editorFindingsBlock(m, pages, childAge) {
+  if (!m) return '';
+  const n = editorPageNotes(m, pages);
+  const L = ['\n**מה שהבודק מצא בטקסט הזה, לפני שהגיע אליך.** זו מדידה אוטומטית, לא פסק דין.'];
+  if (!n.byPage.size && !n.global.length && !n.unplaced.length) {
+    L.push('  הבודק לא מצא ולו ממצא אחד בכל הספר.');
+  }
+  [...n.byPage.keys()].sort((a, b) => a - b).forEach(i => L.push(`  עמוד ${i}: ${n.byPage.get(i).join(' | ')}`));
+  if (n.global.length)   L.push(`  הכותרת: ${n.global.join('; ')}`);
+  if (n.unplaced.length) L.push(`  ממצאים שאינם תלויים בעמוד אחד: ${n.unplaced.join('; ')}`);
+
+  if (n.trustworthy && n.clean.length) {
+    L.push(`\n**העמודים שהבודק לא מצא בהם דבר: ${n.clean.join(', ')}.**`);
+    // Not "never touch them". The checker is explicitly not a full judge — the
+    // hard-word list is "none of the ones I know", spelling needs a reader, and
+    // gender agreement blocks only where the child is certainly the subject. An
+    // absolute ban here would trade one defect for another, so the three things
+    // it genuinely cannot see are named, and nothing else is licence.
+    L.push(`אל תיגעי בהם — אלא אם את רואה בהם דבר שהבודק אינו יודע לזהות, ואלה שלושה בלבד: שגיאת כתיב, אי-התאמת מין שהבודק אינו בטוח בה, ועברית שילד/ה בגיל ${childAge} לא יאמר/תאמר. ראית כזו — תקני אותה ואת מה שהיא גוררת. לא ראית — אל תחזירי את העמוד כלל.`);
+  } else if (!n.trustworthy) {
+    L.push('\n(אין רשימת "עמודים נקיים" הפעם: יש ממצא שאינו תלוי בעמוד אחד, ולכן אי אפשר להבטיח על שום עמוד שהוא נקי.)');
+  }
+  return L.join('\n') + '\n';
+}
+
+function buildEditorPrompt({ story, childName, childAge, childGender, bookLanguage = 'he', measurement = null }) {
   const lang = String(bookLanguage || 'he') === 'en' ? 'אנגלית' : 'עברית';
   return `את עורכת לשון של ספרי ילדים. קיבלת סיפור מוכן. **הסיפור כתוב ב${lang} — זו השפה שאת עורכת בה, ואת מחזירה אותו באותה שפה.**
 
@@ -1041,7 +1164,7 @@ ${law3Rules(childAge, childGender, bookLanguage, childName)}
 - אל תחליפי את שם ${childName} בכינוי ("היא", "הוא"). עמוד שנפתח בשם — נשאר פותח בשם, וגם לא בעקיפין ("כשהגיעה למטבח, היא פתחה"). עמוד שהשם מופיע בו — השם נשאר בו.
 - אל תמחקי דיאלוג, ואל תחליפי תיאור ציורי בתיאור חיוור. "לווייתן כחול כיסה את כל הקיר" לא הופך ל"היה מצויר על הקיר".
 - מצאת בעיה בעמוד — תקני אותה ואת מה שהיא גוררת, ולא יותר. ניסוח שכבר תקין לא צריך שיפור.
-
+${editorFindingsBlock(measurement, story?.pages || [], childAge)}
 עמודי הסיפור:
 ${(story?.pages || []).map((p, i) => `  עמוד ${i}: "${String(p.text || '').trim()}"`).join('\n')}
   כותרת: "${story?.title || ''}"
@@ -1232,4 +1355,5 @@ export {
   wordRange, sentenceLimits, ageLanguageRule, HARD_LEVELS,
   // prompts
   law3Rules, law3SampleBlock, buildEditorPrompt, buildFixWordsPrompt, SAMPLE_PAGE,
+  editorPageNotes, editorFindingsBlock,
 };

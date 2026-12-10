@@ -10,7 +10,7 @@ import path from "path";
 import OpenAI from "openai";
 import { createClient } from "@supabase/supabase-js";
 import {
-  buildEditorPrompt, mergeEditedPages,
+  buildEditorPrompt, mergeEditedPages, editorPageNotes,
   measure as measureLaw3, measureAgeLanguage, diffWords,
 } from "../../law3.js";
 
@@ -92,7 +92,16 @@ const story = row.generated_book;
 const { child_name: childName, child_age: childAge, child_gender: childGender } = row;
 const bookLanguage = row.language || "he";
 
-const prompt = buildEditorPrompt({ story, childName, childAge, childGender, bookLanguage });
+// The pre-edit measurement goes WITH the story — owner ruling 2026-12-10. Set
+// WITH_FINDINGS=false to run the arm without it, which is how the two numbers
+// in the report were produced: same book, same model, one variable.
+const withFindings = process.env.WITH_FINDINGS !== "false";
+const beforeMeasure = measureLaw3(story, childName, childGender, childAge);
+const prompt = buildEditorPrompt({
+  story, childName, childAge, childGender, bookLanguage,
+  measurement: withFindings ? beforeMeasure : null,
+});
+const notes = editorPageNotes(beforeMeasure, story.pages);
 const t0 = Date.now();
 const r = await openai.chat.completions.create({
   model: MODEL, response_format: { type: "json_object" },
@@ -119,7 +128,22 @@ const say = s => { console.log(s); lines.push(s); };
 say(`ספר ${row.book_id.slice(0, 8)} · ${childName} · גיל ${childAge} · ${childGender} · מודל ${MODEL}`);
 say(`פרומפט ${prompt.length} תווים · קלט ${u.prompt_tokens || 0} טוקנים · פלט ${u.completion_tokens || 0} (מתוכם חשיבה ${u.completion_tokens_details?.reasoning_tokens || 0}) · ${secs} שניות`);
 say("");
+say(`ממצאי הבודק שנמסרו לעורך: ${withFindings
+  ? (notes.trustworthy
+      ? `${notes.byPage.size} עמודים עם ממצא${notes.byPage.size ? ` (${[...notes.byPage.keys()].sort((a, b) => a - b).join(", ")})` : ""} · ${notes.clean.length} עמודים הוצהרו נקיים`
+      : `${notes.byPage.size} עמודים עם ממצא · ללא רשימת נקיים (${notes.unplaced.join("; ")})`)
+  : "לא נמסרו (WITH_FINDINGS=false)"}`);
+say("");
 say(`עמודים שהעורך שינה: ${m.applied.length}/${story.pages.length}${m.applied.length ? ` — ${m.applied.join(", ")}` : ""}`);
+// The number the whole ruling is about: a page the checker called clean and the
+// editor rewrote anyway. Counted on its own, because "8 pages changed" does not
+// say whether the eight were the ones that needed it.
+if (withFindings && notes.trustworthy) {
+  const touchedClean = m.applied.filter(i => notes.clean.includes(i));
+  const touchedFlagged = m.applied.filter(i => !notes.clean.includes(i));
+  say(`  מהם עמודים שהבודק הצהיר עליהם נקיים: ${touchedClean.length}${touchedClean.length ? ` — ${touchedClean.join(", ")}` : ""}`);
+  say(`  מהם עמודים שהיה בהם ממצא: ${touchedFlagged.length}/${notes.byPage.size}${touchedFlagged.length ? ` — ${touchedFlagged.join(", ")}` : ""}`);
+}
 say(`כותרת: ${m.titleChanged ? `שונתה — "${story.title}" → "${edited.title}"` : `ללא שינוי ("${edited.title}")`}`);
 say(`כותרת משנה: ${m.subtitleChanged ? `שונתה — "${story.subtitle}" → "${edited.subtitle}"` : "ללא שינוי"}`);
 if (m.refused.length) say(`נדחו במיזוג: ${m.refused.join(" | ")}`);
