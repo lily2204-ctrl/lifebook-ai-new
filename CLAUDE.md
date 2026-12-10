@@ -120,7 +120,9 @@ Three Shopify variants, selected on the checkout/summary page (digital is the de
 - (Legacy domain lifebooks.online — no longer primary; do not use in new code)
 
 ## Stack
-Node.js/Express · Supabase Pro (DB + Storage) · OpenAI gpt-4o-mini + gpt-image-1 · Resend (email) · Railway · Shopify (checkout + store) · Replicate Real-ESRGAN (print upscaling, print track only)
+Node.js/Express · Supabase Pro (DB + Storage) · OpenAI `gpt-6.2-sol` (writing **and** editing — `WRITER_MODEL` / `EDITOR_MODEL`) + `gpt-image-2.6-sunburst` (illustration, via `images.edit`) · Resend (email) · Railway · Shopify (checkout + store) · Replicate Real-ESRGAN (print upscaling, print track only)
+
+**`gpt-4o-mini` is gone from this repo** (2026-12-07). It had two jobs and neither survives: the photo-analysis step (deleted — see the pipeline below) and the `/api/test-openai` health check (now calls `WRITER_MODEL`, so it exercises the model the engine actually uses). The model retires 2026-01-14; nothing in the customer path depends on it. One mention remains on purpose, in `tools/writing-experiment.cjs:25` — the control arm of a finished experiment, kept so the old result stays reproducible-on-paper, not because it runs.
 
 ---
 
@@ -152,12 +154,15 @@ Planned: BOOKPOD_API_TOKEN (env var only — never in code or repo).
 
 ## generate-full Pipeline
 ```
-STEP 1: Analyze photo → updateBookField(characterReference) (~30s)
-STEP 2: Write story 12 pages → updateBookField(generatedBook) (~45s)
+(no STEP 1 — the photo-analysis step was deleted 2026-12-07; the photo goes
+ straight to images.edit per law 1.1)
+STEP 2:  Write story 12 pages → updateBookField(generatedBook) (~45s)
+STEP 2b: Editor pass + up to 2 narrow repair rounds, then the law-3 ladder
 STEP 3+4a: Cover + pages 0,1 IN PARALLEL → updateBookField each individually (~60s)
 STEP 4b: Remaining pages batches of 5, each saved immediately with updateBookField
 STEP 5: sendBookReadyEmail ONLY if purchaseUnlocked === true
 ```
+**Why STEP 1 is gone** (owner ruling 2026-12-07, after an audit asked whether it validated the photo): it did not. Law 1.3 had already removed every consumer of its output — no prompt may describe the child in words — and the call **returned no verdict**: eight free-text fields (hair, skin, eyes…) and nothing boolean to branch on. A repo-wide search found nothing that branched on it, and its own `catch` swallowed every failure and continued, so it could not fail. A check that cannot fail is not a check. **Nothing validates the uploaded photo today** — not that a child is present, not that the image is usable. Deleting the call removed the *illusion* of a safeguard, not a safeguard. If photo validation is ever wanted, it has to be built as a real gate with a verdict, not recovered from this call.
 - Each step logs elapsed time in Railway logs: `+Xs` format.
 - Language detection logs: `language=Hebrew` or `language=English` at generation start.
 - Warm-up: story generation begins on crop page load to reduce perceived wait.

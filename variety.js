@@ -1,0 +1,321 @@
+// ── Skeleton variety — a DRAW, not a judgement ──────────────────────────────
+// Owner ruling 2026-12-08, after the five-idea measurement (tools/plot-variety.mjs)
+// found the engine writing one skeleton five times out of five:
+//
+//   opening in the kitchen                     5/5
+//   obstacle "the loved object is stuck/lost"  5/5
+//   mum + one helper met in the story          5/5
+//   twist of the "substitute" kind             4/5
+//   title "נועם ו..."                          4/5
+//
+// Her instruction was precise about the KIND of fix: "not a judgement rule but a
+// draw in code". A rule that says "vary the opening" is a rule the model already
+// believes it is obeying — the five books above were written under a prompt that
+// asks for an original plot. A draw is different: the code picks, the model is
+// told what was picked, and the picks cannot all be "kitchen" because the list
+// says so and the memory says so.
+//
+// ── what the draw can and cannot do ─────────────────────────────────────────
+// It enters the prompt as a REQUIREMENT, and afterwards measureVariety() reports
+// what came back. It does not block. Two of the five fields can be checked
+// mechanically (the opening place and the met character's name are strings that
+// either appear in the scene plan or do not); the other three are categorical
+// judgements, so they are checked by ECHO — the writer repeats back which
+// obstacle/twist/title pattern it used, and the echo is compared to the draw.
+// An echo proves the model read the draw; only the owner's eye proves the book
+// is more varied. Both halves are printed in the report.
+//
+// ── the three decisions, as she ruled them ──────────────────────────────────
+// 1. The memory of recent draws lives in the DATABASE, not in a local file —
+//    "the engine will move to a server". It is stored on the book row itself
+//    (inside generated_book, beside law3Record) so no migration is needed; see
+//    recentVarietyDraws() in server.js for the one query that reads it back.
+// 2. The customer's own request beats the draw ONLY for the field it actually
+//    determines. If she wrote "he loves the sea", the opening place is hers and
+//    the obstacle and twist are still drawn. The alternative — any request
+//    cancels the whole draw — puts us back exactly where we started.
+// 3. Requirement 16 (safety) beats the draw on collision, never the other way
+//    round. "Bad weather" and "something looks scary" stay in the list, because
+//    for a 5-year-old they are perfectly good obstacles; at 3 the safety rule
+//    simply wins and the writer is told to drop the drawn obstacle and say so.
+//
+// Every list below is CLOSED and owner-approved (2026-12-08). Nothing here is
+// invented by the code, and nothing is added at runtime.
+
+// ── the lists ───────────────────────────────────────────────────────────────
+// Each entry carries the Hebrew the owner reads and the English the writer gets.
+// The prompt is English end to end, like every other structural field.
+
+export const OPENING_PLACES = [
+  { id: "kitchen",     he: "מטבח",                  en: "the kitchen" },
+  { id: "yard",        he: "חצר הבית",              en: "the yard of the house" },
+  { id: "garden",      he: "גינה ציבורית",          en: "a public garden" },
+  { id: "playground",  he: "גן שעשועים",            en: "a playground" },
+  { id: "bedroom",     he: "חדר השינה",             en: "the bedroom" },
+  { id: "balcony",     he: "מרפסת",                 en: "the balcony" },
+  { id: "stairwell",   he: "חדר מדרגות",            en: "the stairwell of the building" },
+  { id: "cornershop",  he: "מכולת",                 en: "the corner shop" },
+  { id: "beach",       he: "חוף",                   en: "the beach" },
+  { id: "path",        he: "שביל ליד הבית",         en: "the path beside the house" },
+  { id: "bathroom",    he: "חדר אמבטיה",            en: "the bathroom" },
+  { id: "carseat",     he: "מושב אחורי במכונית",    en: "the back seat of the car" },
+  // Added by the owner, 2026-12-08.
+  { id: "farm",        he: "חווה",                  en: "a small farm" },
+  { id: "library",     he: "ספרייה",                en: "a library" },
+  { id: "forest",      he: "יער קטן",               en: "a small wood" },
+  { id: "market",      he: "שוק",                   en: "a market" },
+  { id: "grandparents",he: "הבית של סבא וסבתא",     en: "the grandparents' house" },
+  { id: "station",     he: "תחנת רכבת",             en: "a train station" },
+];
+
+export const OBSTACLES = [
+  { id: "stuck",      he: "משהו נתקע ולא זז",            en: "something is stuck and will not move" },
+  { id: "lost",       he: "משהו אבד",                    en: "something is lost" },
+  { id: "broken",     he: "משהו נשבר",                   en: "something is broken" },
+  { id: "toohigh",    he: "משהו גבוה מדי",               en: "something is out of reach, too high up" },
+  { id: "contested",  he: "מישהו אחר רוצה את אותו דבר",  en: "somebody else wants the very same thing" },
+  { id: "timeup",     he: "הזמן נגמר (צריך לצאת/לישון)", en: "time runs out — they have to leave, or it is bedtime" },
+  // careUnder5: at 3 this can collide with requirement 16. The collision is
+  // resolved in the prompt, in favour of 16, and the writer reports the drop.
+  { id: "weather",    he: "מזג אוויר מפריע",             en: "the weather gets in the way", careUnder5: true },
+  { id: "scary",      he: "משהו נראה מפחיד",             en: "something looks frightening at first", careUnder5: true },
+  { id: "dontknow",   he: "הגיבור לא יודע איך עושים את זה", en: "the hero does not know how it is done" },
+  { id: "wet",        he: "משהו נרטב או התלכלך",         en: "something gets wet or dirty" },
+];
+
+export const TWISTS = [
+  { id: "substitute", he: "תחליף",                          en: "a substitute takes the place of what was wanted" },
+  { id: "helper",     he: "עזרה מדמות אחרת",                en: "another character's help changes what is possible" },
+  { id: "obstacle",   he: "המכשול עצמו הופך לפתרון",        en: "the obstacle itself turns out to be the solution" },
+  { id: "thirdtry",   he: "ניסיון שלישי מצליח",             en: "the third attempt is the one that works" },
+  { id: "sharing",    he: "שיתוף — שני הצדדים מקבלים",      en: "sharing, so that both sides end up with something" },
+  { id: "allalong",   he: "גילוי שהדבר היה שם כל הזמן",     en: "the thing was there the whole time and nobody looked" },
+  { id: "letgo",      he: "ויתור ובחירה אחרת",              en: "the hero lets the first wish go and chooses another" },
+  { id: "scale",      he: "שינוי קנה מידה (קטן/גדול יותר)", en: "a change of scale — much smaller, or much bigger, than expected" },
+];
+
+export const TITLE_PATTERNS = [
+  { id: "and-object",  he: "{שם} ו{חפץ}",        en: '"{name} and the {object}"' },
+  { id: "possessive",  he: "{חפץ} של {שם}",      en: '"{name}\'s {object}"' },
+  { id: "name-verb",   he: "{שם} {פועל}",        en: '"{name} {does something}" — the name and a verb' },
+  { id: "one-day",     he: "יום אחד ב{מקום}",    en: '"One day at the {place}"' },
+  { id: "and-person",  he: "{שם} ו{דמות}",       en: '"{name} and {the other character}"' },
+  { id: "the-thing",   he: "ה{חפץ} ש{פועל}",     en: '"The {object} that {does something}"' },
+];
+
+// The name of the character the hero MEETS during the story — the slot that in
+// all five measured books was filled by "mum and one helper". Marked entries are
+// the owner's 2026-12-08 instruction to widen the list towards the actual mix of
+// names in Israel; they are a proposal inside an approved list, and any one of
+// them can be struck without touching the code.
+export const SIDE_NAMES = {
+  f: [
+    "מאיה", "שירה", "תמר", "יסמין", "עדן", "הודיה",
+    "רוני", "נור", "אביגיל", "אלמה", "סהר", "ליאן",
+    "מרים", "סלמא", "סופיה", "רבקה",          // ← proposed 2026-12-08
+  ],
+  m: [
+    "גדי", "איתי", "עומר", "יונתן", "אדם", "נווה",
+    "אורי", "רועי", "אמיר", "ליאם", "מתן", "סער",
+    "קארים", "אליאס", "מארק", "שמואל",        // ← proposed 2026-12-08
+  ],
+};
+
+// ── the customer's request wins its own field ───────────────────────────────
+// Only the opening place and the met character are detectable with any honesty,
+// and both are detected in the SAFE direction: a match makes the draw STAND
+// DOWN for that field. The code never converts her words into a place of its
+// own choosing — it only notices that she already chose, and keeps quiet.
+const PLACE_WORDS = [
+  "מטבח", "חצר", "גינה", "גן שעשועים", "חדר שינה", "מרפסת", "מדרגות", "מכולת",
+  "חוף", "ים", "שביל", "אמבטיה", "מכונית", "אוטו", "חווה", "ספרי", "יער",
+  "שוק", "סבא", "סבתא", "רכבת", "פארק", "בריכה", "גן הילדים", "גן ילדים",
+  "beach", "kitchen", "garden", "farm", "library", "forest", "market", "station",
+];
+// A character the customer named herself. "בשם" catches "ילדה בשם מאיה"; the
+// relation words catch "עם אחותו", "החבר שלו דני".
+const CAST_WORDS = ["בשם", "אחות", "אחיו", "אח שלו", "אח שלה", "חבר", "חברה", "בן דוד", "בת דודה", "שכן", "שכנה"];
+
+const hit = (text, words) => words.filter(w => String(text || "").includes(w));
+
+// ── the draw itself ─────────────────────────────────────────────────────────
+// `recent` is the last few draws, newest first, exactly as recentVarietyDraws()
+// returns them. `rand` is injected so the proof tool can run a deterministic
+// sequence — a draw that cannot be replayed cannot be proved.
+export function drawVariety({ storyIdea = "", recent = [], rand = Math.random } = {}) {
+  const pick = (list, used, key) => {
+    const taken = new Set(recent.map(r => r?.[key]).filter(Boolean));
+    let pool = list.filter(x => !taken.has(typeof x === "string" ? x : x.id));
+    // An exhausted pool must not silently freeze the draw on one value. It falls
+    // back to the whole list and SAYS it fell back, which is the difference
+    // between a memory that ran out and a memory that was never consulted.
+    const exhausted = pool.length === 0;
+    if (exhausted) pool = list;
+    return { value: pool[Math.floor(rand() * pool.length)], exhausted };
+  };
+
+  const placeHits = hit(storyIdea, PLACE_WORDS);
+  const castHits  = hit(storyIdea, CAST_WORDS);
+  const standDown = {};
+
+  let openingPlace = null;
+  if (placeHits.length) {
+    standDown.openingPlace = `הלקוחה כבר קבעה מקום בבקשתה ("${placeHits.join('", "')}")`;
+  } else {
+    openingPlace = pick(OPENING_PLACES, null, "openingPlace").value;
+  }
+
+  let metName = null, metGender = null;
+  if (castHits.length) {
+    standDown.metName = `הלקוחה כבר קבעה דמות בבקשתה ("${castHits.join('", "')}")`;
+  } else {
+    metGender = rand() < 0.5 ? "f" : "m";
+    const taken = new Set(recent.map(r => r?.metName).filter(Boolean));
+    let pool = SIDE_NAMES[metGender].filter(n => !taken.has(n));
+    if (!pool.length) pool = SIDE_NAMES[metGender];
+    metName = pool[Math.floor(rand() * pool.length)];
+  }
+
+  const obstacle = pick(OBSTACLES, null, "obstacle").value;
+  const twist    = pick(TWISTS, null, "twist").value;
+  const title    = pick(TITLE_PATTERNS, null, "titlePattern").value;
+
+  return {
+    openingPlace: openingPlace?.id || null,
+    obstacle: obstacle.id,
+    twist: twist.id,
+    titlePattern: title.id,
+    metName,
+    metGender,
+    standDown,
+    drawnAt: new Date().toISOString(),
+  };
+}
+
+const byId = (list, id) => list.find(x => x.id === id) || null;
+
+// ── the prompt block ────────────────────────────────────────────────────────
+// Only drawn fields are mentioned. A field that stood down is simply absent —
+// the writer is never told "the customer chose this one", because then it would
+// be explaining her request back to her instead of writing from it.
+export function varietyRules(draw, { childAge } = {}) {
+  if (!draw) return "";
+  const place = byId(OPENING_PLACES, draw.openingPlace);
+  const obst  = byId(OBSTACLES, draw.obstacle);
+  const twist = byId(TWISTS, draw.twist);
+  const title = byId(TITLE_PATTERNS, draw.titlePattern);
+  const young = Number(childAge) < 5;
+
+  const lines = [];
+  if (place) lines.push(`- The story OPENS in ${place.en}. Page 0 happens there. This is a requirement, not a suggestion, and it is not the place the story has to stay in.`);
+  if (obst)  lines.push(`- The real obstacle of the plot is of this kind: ${obst.en}. Write the obstacle the plot actually needs, of that kind.`);
+  if (twist) lines.push(`- The twist is of this kind: ${twist.en}.`);
+  if (title) lines.push(`- The title follows this pattern: ${title.en}.`);
+  if (draw.metName) lines.push(`- The character the hero MEETS during the story (the one marked "metInStory") is called ${draw.metName}, and is a ${draw.metGender === "f" ? "girl/woman" : "boy/man"}. Use exactly this name in the story text and in "nameInStory". Everything else about that character — age, role, what she does to the plot — is yours.`);
+  if (!lines.length) return "";
+
+  return `
+RULE 5 — THE SKELETON YOU WERE DEALT
+These were drawn for this book before you were called, so that five books in a row do not share one skeleton. They fix the SKELETON only; the story, the words, the characters and the pictures are entirely yours.
+${lines.join("\n")}
+- The CUSTOMER'S OWN REQUEST outranks any line above, but only the specific line it decides. If her request fixes the opening place, use hers and keep the drawn obstacle and twist exactly as dealt.
+${young ? `- Requirement 16 (safety) outranks the drawn obstacle. At age ${childAge} an adult is near in every scene outside the house, and nothing may put the hero in real danger. If the obstacle above cannot be written that way, DROP it, write a different obstacle, and list it in "dropped" below.\n` : ""}- Echo back what you used, so it can be checked:
+  "varietyDraw": { "openingPlace": "${draw.openingPlace || ""}", "obstacle": "${draw.obstacle}", "twist": "${draw.twist}", "titlePattern": "${draw.titlePattern}", "metName": "${draw.metName || ""}", "dropped": [ "the id of anything above you could not use" ] }
+  Copy the ids exactly as written. If you dropped one, still copy its id and add it to "dropped" — never silently change an id to the thing you did instead.`;
+}
+
+// Normalises an echo object into fixed fields. Split out from parseVarietyEcho
+// on purpose: there are two places an echo is read from, and conflating them
+// once already produced a check that could not fail. See measureVariety.
+function normEcho(e) {
+  const o = e || {};
+  const str = v => String(v ?? "").trim();
+  return {
+    openingPlace: str(o.openingPlace),
+    obstacle: str(o.obstacle),
+    twist: str(o.twist),
+    titlePattern: str(o.titlePattern),
+    metName: str(o.metName),
+    dropped: (Array.isArray(o.dropped) ? o.dropped : []).map(str).filter(Boolean),
+  };
+}
+
+// Reads the echo out of the WRITER'S RAW JSON, where it arrives as a top-level
+// "varietyDraw" key. Called once, at store time.
+export function parseVarietyEcho(data) {
+  return normEcho(data?.varietyDraw);
+}
+
+// ── the measurement ─────────────────────────────────────────────────────────
+// Report-only, deliberately. Three of the five fields are categorical and can
+// only be checked by echo, and an echo is the model's own word; a gate on a
+// model's own word blocks books on honesty, not on quality. The two fields that
+// ARE mechanically checkable are still only reported, because a legitimate
+// customer request, or requirement 16, can make either of them wrong on purpose.
+export function measureVariety(story, draw) {
+  if (!draw) return { ran: false, why: "לא הוגרל שלד לספר הזה", rows: [] };
+  // The echo lives at story.varietyDraw.ECHO, not at story.varietyDraw. The
+  // stored object is the DRAW with the echo in a sub-key, so reading
+  // story.varietyDraw here would compare the draw against itself and every
+  // field would pass for ever — a check that cannot fail is not a check.
+  const echo = normEcho(story?.varietyDraw?.echo);
+  const plan = story?.scenePlan || {};
+  const places = Array.isArray(plan.places) ? plan.places : [];
+  const cast   = Array.isArray(plan.cast) ? plan.cast : [];
+  const firstPagePlaceId = String(story?.pages?.[0]?.place || "").trim();
+  const firstPlace = places.find(p => p.id === firstPagePlaceId) || places[0] || null;
+
+  const rows = [];
+  const add = (field, he, want, got, verdict, how) => rows.push({ field, he, want, got, verdict, how });
+
+  if (draw.openingPlace) {
+    const want = byId(OPENING_PLACES, draw.openingPlace);
+    const nameText = `${firstPlace?.name || ""} ${firstPlace?.look || ""}`.toLowerCase();
+    // The English noun of the drawn place, minus the articles, has to show up in
+    // what the writer called the place of page 0. Crude on purpose: it can be
+    // fooled by a synonym, and that is reported as "לא ודאי", not as a failure.
+    const noun = want.en.replace(/^(the|a|an)\s+/i, "").split(" ").pop().toLowerCase();
+    const hitIt = nameText.includes(noun);
+    add("openingPlace", "מקום הפתיחה", want.he, firstPlace?.name || "—",
+      hitIt ? "ok" : (echo.openingPlace === draw.openingPlace ? "echo-only" : "miss"),
+      'מדוד על scenePlan.places של עמוד 0');
+  } else {
+    add("openingPlace", "מקום הפתיחה", "—", firstPlace?.name || "—", "stood-down", draw.standDown?.openingPlace || "");
+  }
+
+  if (draw.metName) {
+    const found = cast.find(c => String(c.nameInStory || "").trim() === draw.metName);
+    add("metName", "שם הדמות הנפגשת", draw.metName,
+      cast.map(c => c.nameInStory).filter(Boolean).join(", ") || "—",
+      found ? "ok" : "miss", "מדוד על scenePlan.cast");
+  } else {
+    add("metName", "שם הדמות הנפגשת", "—", cast.map(c => c.nameInStory).filter(Boolean).join(", ") || "—",
+      "stood-down", draw.standDown?.metName || "");
+  }
+
+  for (const [field, he, list] of [
+    ["obstacle", "סוג המכשול", OBSTACLES],
+    ["twist", "סוג התפנית", TWISTS],
+    ["titlePattern", "תבנית הכותרת", TITLE_PATTERNS],
+  ]) {
+    const want = byId(list, draw[field]);
+    const dropped = echo.dropped.includes(draw[field]);
+    add(field, he, want?.he || draw[field], echo[field] || "—",
+      dropped ? "dropped" : (echo[field] === draw[field] ? "echo-only" : "miss"),
+      dropped ? "הכותב הודיע שהוא ויתר עליו" : "נבדק מול ההד שהכותב החזיר — לא מול הטקסט");
+  }
+
+  return { ran: true, rows, echo, echoPresent: Object.values(echo).some(v => v && v.length) };
+}
+
+export function formatVariety(m) {
+  if (!m?.ran) return `הגרלת השלד: לא רצה — ${m?.why || "לא ידוע"}`;
+  const mark = { ok: "✓", "echo-only": "~", miss: "✗", dropped: "⊘", "stood-down": "—" };
+  const L = ["הגרלת השלד — דיווח בלבד, לא חוסם"];
+  if (!m.echoPresent) L.push('  ⚠️ הכותב לא החזיר "varietyDraw" בכלל — אין הד לבדוק מולו');
+  for (const r of m.rows) {
+    L.push(`  ${mark[r.verdict] || "?"} ${r.he}: הוגרל "${r.want}" · התקבל "${r.got}"${r.how ? ` · ${r.how}` : ""}`);
+  }
+  L.push('  ✓ = נמדד בטקסט · ~ = רק הד של הכותב · ✗ = לא תאם · ⊘ = נזנח במוצהר · — = ההגרלה ירדה מראש');
+  return L.join("\n");
+}

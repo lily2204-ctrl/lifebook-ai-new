@@ -90,7 +90,7 @@ async function pollForBook() {
   var elapsed    = 0;
   var previewShown = false;
 
-  setLoadingStep(1, "Analyzing photo and building character...", 10);
+  setLoadingStep(2, "Writing the story...", 10);
 
   while (elapsed < maxWait) {
     await new Promise(function(r) { setTimeout(r, pollEvery * 1000); });
@@ -104,20 +104,19 @@ async function pollForBook() {
       var book = data.book;
 
       // Update loading steps based on what's ready
-      // characterDNA, not characterPromptCore: under law 1.3 (2026-12-02) the
-      // server stopped deriving prompt text from the photo analysis, so
-      // characterPromptCore is never written any more. Testing it left this
-      // permanently false, which pinned the loading screen on step 1 at 15% for
-      // the whole wait even after the story and the illustrations were done.
-      var hasCharRef     = !!(book.characterReference && book.characterReference.characterDNA);
+      // NOTE: no HTML page loads this file — preview.html carries its own inline
+      // copy of this loop, and that is the one that runs. Kept in sync anyway so
+      // it cannot be wired back in carrying a bug that was already fixed twice.
+      //
+      // There is no characterReference test left. The photo-analysis step was
+      // deleted on 2026-12-07; nothing writes that field, so testing it would
+      // pin the screen on step 1 for the whole wait — the 7b1de27 bug again.
       var hasStory       = !!(book.generatedBook && book.generatedBook.pages && book.generatedBook.pages.length > 0);
       var hasImages      = !!(book.fullImages && book.fullImages.filter(Boolean).length >= 1);
       var hasCover       = !!book.coverImage;
       var hasTwoImages   = !!(book.fullImages && book.fullImages.filter(Boolean).length >= 2);
 
-      if (!hasCharRef) {
-        setLoadingStep(1, "Analyzing photo and building character...", 15);
-      } else if (!hasStory) {
+      if (!hasStory) {
         setLoadingStep(2, "Writing " + (book.childName || "your child") + "'s story...", 35);
         if (loadingChildName && book.childName) loadingChildName.textContent = book.childName;
       } else if (!hasImages) {

@@ -138,17 +138,16 @@
     </div>
     <div class="lb-bar-wrap"><div class="lb-bar" id="lbBar"></div></div>
 
+    <!-- There is no "Analyzing photo" step any more. It was removed on
+         2026-12-07 together with the server step behind it: the photo analysis
+         produced no verdict and nothing read it, so the row showed a ✅ and a
+         measured "28s" for work that no longer happens. A finished tick next
+         to a stage that never ran is the same lie as a frozen bar, and the
+         comment two steps down already said so about made-up timings.
+         Writing is now step 1; the photo goes straight to images.edit. -->
     <div class="lb-steps">
       <div class="lb-step active" id="lstep1">
-        <div class="lb-icon" id="lbIcon1">📷</div>
-        <div class="lb-step-text">
-          <div class="lb-step-label" data-i18n="previewStep1">Analyzing photo</div>
-          <div class="lb-step-desc" data-i18n="stepAnalyze">Identifying your child's unique features</div>
-        </div>
-        <div class="lb-step-time" id="lbTime1">~30s</div>
-      </div>
-      <div class="lb-step" id="lstep2">
-        <div class="lb-icon" id="lbIcon2">✍️</div>
+        <div class="lb-icon" id="lbIcon1">✍️</div>
         <div class="lb-step-text">
           <div class="lb-step-label" data-i18n="previewStep2">Writing the story</div>
           <div class="lb-step-desc" data-i18n="stepStory">Creating a personalized adventure</div>
@@ -159,7 +158,7 @@
              and the customer watched it expire. Blank until the new models
              have been timed over enough books to quote honestly — the live
              counter above already shows real elapsed time. -->
-        <div class="lb-step-time" id="lbTime2"></div>
+        <div class="lb-step-time" id="lbTime1"></div>
       </div>
       <!-- Editing is its own step because it is its own wait. Added 2026-12-03
            with law 3 (LIFEBOOK_SPEC.md §1ב): after the writer come a copy-edit
@@ -167,29 +166,29 @@
            calls, minutes of real time. Folding them into "writing the story"
            is what made the tracker look stuck: the stage with the longest wait
            was the one stage the screen never named. -->
-      <div class="lb-step" id="lstep3">
-        <div class="lb-icon" id="lbIcon3">📝</div>
+      <div class="lb-step" id="lstep2">
+        <div class="lb-icon" id="lbIcon2">📝</div>
         <div class="lb-step-text">
-          <div class="lb-step-label" id="lbLabel3" data-i18n="stepEdit">Editing the language</div>
+          <div class="lb-step-label" id="lbLabel2" data-i18n="stepEdit">Editing the language</div>
           <div class="lb-step-desc" data-i18n="stepEditDesc">Checking every word fits your child's age</div>
         </div>
-        <div class="lb-step-time" id="lbTime3"></div>
+        <div class="lb-step-time" id="lbTime2"></div>
       </div>
-      <div class="lb-step" id="lstep4">
-        <div class="lb-icon" id="lbIcon4">🎨</div>
+      <div class="lb-step" id="lstep3">
+        <div class="lb-icon" id="lbIcon3">🎨</div>
         <div class="lb-step-text">
-          <div class="lb-step-label" id="lbLabel4" data-i18n="stepIllustrate">Illustrating first pages</div>
+          <div class="lb-step-label" id="lbLabel3" data-i18n="stepIllustrate">Illustrating first pages</div>
           <div class="lb-step-desc" data-i18n="stepCoverPages">Cover + 2 preview illustrations</div>
         </div>
-        <div class="lb-step-time" id="lbTime4">~60s</div>
+        <div class="lb-step-time" id="lbTime3">~60s</div>
       </div>
-      <div class="lb-step" id="lstep5">
-        <div class="lb-icon" id="lbIcon5">📖</div>
+      <div class="lb-step" id="lstep4">
+        <div class="lb-icon" id="lbIcon4">📖</div>
         <div class="lb-step-text">
           <div class="lb-step-label" data-i18n="previewReadyLabel">Preview ready!</div>
           <div class="lb-step-desc" data-i18n="readyToView">Ready to view and unlock</div>
         </div>
-        <div class="lb-step-time" id="lbTime5"></div>
+        <div class="lb-step-time" id="lbTime4"></div>
       </div>
     </div>
 
@@ -295,8 +294,7 @@ var steps = [
   document.getElementById("lstep1"),
   document.getElementById("lstep2"),
   document.getElementById("lstep3"),
-  document.getElementById("lstep4"),
-  document.getElementById("lstep5")
+  document.getElementById("lstep4")
 ];
 
 // Live timer
@@ -310,15 +308,16 @@ var lbTimerInterval = setInterval(function() {
   if (lbTimerEl) lbTimerEl.textContent = m + ':' + (s < 10 ? '0' : '') + s;
 }, 1000);
 
-var stepIcons  = ['📷','✍️','📝','🎨','📖'];
-var doneIcons  = ['✅','✅','✅','✅','🎉'];
+var stepIcons  = ['✍️','📝','🎨','📖'];
+var doneIcons  = ['✅','✅','✅','🎉'];
 // These are shown on a step AFTER it finishes, so they must be real measured
 // durations, not aspirations. Writing and editing are blank until the new
 // models have been timed over enough books to quote an honest number — a made
 // up "44s" next to a stage that took three minutes is the same lie as a frozen
-// bar, only smaller.
-var stepTimes  = ['28s','','','',''];
-var barPcts    = [12, 32, 52, 78, 100];
+// bar, only smaller. The one entry that WAS measured, '28s', went with the
+// photo-analysis step it belonged to.
+var stepTimes  = ['','','',''];
+var barPcts    = [20, 45, 78, 100];
 
 function setStep(n, text, pct) {
   steps.forEach(function(s, i) {
@@ -375,7 +374,7 @@ var previewShown = false;
 
 async function pollBook() {
   var maxWait = 180, every = 3, elapsed = 0;
-  setStep(1, "Analyzing photo and building character...", 10);
+  setStep(1, "Writing the story...", 20);
 
   while (elapsed < maxWait) {
     await new Promise(function(r){ setTimeout(r, every * 1000); });
@@ -395,10 +394,6 @@ async function pollBook() {
       }
 
       // Update steps
-      // characterDNA, not characterPromptCore — see the same fix in preview.js:
-      // law 1.3 stopped the server writing characterPromptCore on 2026-12-02, so
-      // this test was permanently false and froze the tracker on step 1.
-      var hasChar   = !!(b.characterReference && b.characterReference.characterDNA);
       var hasStory  = !!(b.generatedBook && b.generatedBook.pages && b.generatedBook.pages.length > 0);
       var hasImgs   = !!(b.fullImages && b.fullImages.filter(Boolean).length >= 1);
       var hasCover  = !!b.coverImage;
@@ -415,19 +410,30 @@ async function pollBook() {
         if (sres.ok) stage = (await sres.json()).stage;
       } catch (e) { /* fall through to inference below */ }
 
-      if (stage === "analyzing")         setStep(1, "Analyzing photo...", 12);
-      else if (stage === "writing")      setStep(2, "Writing " + (b.childName||"your child") + "'s story...", 32);
-      else if (stage === "editing")      setStep(3, t('stepEdit', 'עורכים את הלשון...'), 52);
-      else if (stage === "illustrating") setStep(4, t('stepIllustrate', 'מאיירים...'), 78);
-      else if (stage === "done")         setStep(5, "Almost ready...", 100);
+      // "analyzing" is still accepted, and deliberately. The server no longer
+      // emits it, but a book that was mid-generation when the server restarted
+      // can still have it stored — and an unrecognised stage would fall through
+      // to the inference branch and report something else entirely. It maps to
+      // step 1 (writing), which is where such a book actually is.
+      if (stage === "analyzing")         setStep(1, "Writing the story...", 20);
+      else if (stage === "writing")      setStep(1, "Writing " + (b.childName||"your child") + "'s story...", 20);
+      else if (stage === "editing")      setStep(2, t('stepEdit', 'עורכים את הלשון...'), 45);
+      else if (stage === "illustrating") setStep(3, t('stepIllustrate', 'מאיירים...'), 78);
+      else if (stage === "done")         setStep(4, "Almost ready...", 100);
       // Inference fallback. Note it cannot distinguish writing from editing —
       // that is precisely the blind spot the endpoint above exists to fix — so
-      // it reports the pair as step 2 rather than guessing between them.
-      else if (!hasChar)  setStep(1, "Analyzing photo...", 12);
-      else if (!hasStory) setStep(2, "Writing " + (b.childName||"your child") + "'s story...", 32);
-      else if (!hasImgs)  setStep(4, "Illustrating the first pages...", 60);
-      else if (!hasCover) setStep(4, (typeof i18nT === "function" ? i18nT("stepCover") : "יוצרים את הכריכה..."), 78);
-      else                setStep(5, "Almost ready...", 92);
+      // it reports the pair as step 1 rather than guessing between them.
+      //
+      // There is no "analyzing" rung here any more. The photo-analysis step was
+      // deleted on 2026-12-07 (it produced no verdict and nothing read it), so
+      // the first thing that ever lands in the DB is the story. The old first
+      // rung tested characterReference.characterDNA — a field nothing writes
+      // now — which would have frozen the tracker on step 1 for the whole wait,
+      // the exact bug fixed in 7b1de27. The first thing we wait for is the story.
+      else if (!hasStory) setStep(1, "Writing " + (b.childName||"your child") + "'s story...", 20);
+      else if (!hasImgs)  setStep(3, "Illustrating the first pages...", 70);
+      else if (!hasCover) setStep(3, (typeof i18nT === "function" ? i18nT("stepCover") : "יוצרים את הכריכה..."), 78);
+      else                setStep(4, "Almost ready...", 92);
 
       // Show preview AS SOON AS story is ready — no need to wait for images
       if (!previewShown && hasStory) {
@@ -492,6 +498,9 @@ async function pollBook() {
       if (hasCover && has2Imgs) {
         var etaHint = document.getElementById('illustrationEtaHint');
         if (etaHint) etaHint.style.display = 'none';
+        // Step 4 is the last row. It used to be 5, so this line left the final
+        // row unlit and the bar at 78% on a book that was actually finished —
+        // an off-by-one that the renumbering happens to close.
         setStep(4, "Ready!", 100);
         document.title = "✅ הספר מוכן!";
         var total = b.generatedBook && b.generatedBook.pages ? b.generatedBook.pages.length : 0;

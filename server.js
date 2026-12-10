@@ -11,6 +11,33 @@ import { Resend } from "resend";
 import bcrypt from "bcryptjs";
 import jwt    from "jsonwebtoken";
 import { scoreImagePrompts } from "./composition-gate.js";
+import { RATE_LIMIT_MAX_ATTEMPTS, isRateLimit, rateLimitWaitMs } from "./ratelimit.js";
+// Law 4 — the world moves and the plot is a plot. Wizard only, by owner ruling:
+// a template carries its own cast, places and bible, and law 4 would fight it.
+// Imported rather than re-typed for the same reason as laws 1 and 3 — the test
+// in tools/dump-law4.mjs imports this file, so the rule it proves is the rule
+// that runs.
+import {
+  law4Standard, law4Rules, measureLaw4, parseScenePlan, parsePagePlan,
+  castLookSentence, formatPlan, shouldWarnAboutSinglePlace,
+} from "./law4.js";
+// The skeleton draw (owner ruling 2026-12-08). Imported, never re-typed, for the
+// same reason as law 3 and law 4: tools/dump-variety.mjs proves the lists and the
+// memory by importing this very file.
+import {
+  drawVariety, varietyRules, parseVarietyEcho, measureVariety, formatVariety,
+} from "./variety.js";
+// The art-director stage (owner ruling 2026-12-08). Imported for the same reason
+// as the laws above: tools/dump-director.mjs proves the gate by importing this
+// file, so the rule it proves is the rule that runs.
+import {
+  buildDirectorPrompt, parseDirection, measureDirection, applyDirection, formatDirection,
+} from "./director.js";
+// Law 1.3 — the appearance filter. Imported for the same reason law 3 is: the
+// test imports this file, so the rule proved by the test is the rule that runs.
+// protectAppearance is law 4's half of the deal: a secondary character's look,
+// spliced in by code, is wrapped in sentinels the filter must not cross.
+import { stripAppearanceWords, findTruncation, protectAppearance } from "./law1.js";
 // Law 3 (LIFEBOOK_SPEC.md §1ב). Imported, never re-typed: the owner chose this
 // configuration by reading real texts out of tools/writing-experiment.cjs, and
 // that harness imports this same file. A rule proved in an experiment and then
@@ -230,8 +257,70 @@ const IDENTITY_RULE =
 // The hands clause is the half that does the work, and it has a counterpart in
 // the story prompt: the writing model must always say what the hands are doing,
 // so there is something for this rule to permit.
+//
+// Clarified 2026-12-08 by owner ruling, as part of the art-director stage. The
+// rule was always meant to forbid UNPLANNED additions, and it still does — but
+// read on its own, "contains ONLY what is described" invites an empty frame,
+// and the empty frame is the complaint the director stage exists to answer:
+// "the place is only a backdrop, there is no life in the background". So the
+// line between planned and invented is now said out loud. Nothing is permitted
+// here that was not permitted before: a background crowd written into the scene
+// has always been "described".
 const NO_EXTRAS =
-  " Closed scene: the illustration contains ONLY the characters, objects and setting described in the scene below. Do NOT invent or add any prop, food, sweets, snack, drink, toy, balloon, animal or extra character that the scene does not describe. The child's hands hold nothing except what the scene explicitly names.";
+  " Closed scene: the illustration contains ONLY the characters, objects and setting described in the scene below. Do NOT invent or add any prop, food, sweets, snack, drink, toy, balloon, animal or extra character that the scene does not describe. The child's hands hold nothing except what the scene explicitly names. This forbids INVENTION, not richness: everything the scene below does describe — including people, children or animals in the background and the detail of the place — must be drawn, fully and with life. A described world is required; an undescribed addition is forbidden.";
+
+// ── One style for every face in the frame ───────────────────────────────────
+// Owner ruling 2026-12-08, after the two test books. The finding was NOT what
+// was expected: the split is not confined to close-ups. In book 411e67a3 it is
+// visible on pages 2, 5, 8, 10 and 11 and in book 40ab126a on 6, 7 and 11 —
+// the mother rendered as full Pixar (huge eyes, tiny nose, smoothed face) while
+// the hero's face is rendered far more realistically, the two of them side by
+// side at the same distance from the camera.
+//
+// The cause is structural, which is why no camera rule can fix it: the hero's
+// face comes from images.edit on a PHOTOGRAPH, every other face comes from the
+// style words alone. Nothing in any prompt ever said the two must meet. And the
+// declared framing does not predict it — page 10 of 411e67a3 was declared
+// "Wide establishing shot" and rendered with a large near-photographic face,
+// while page 3 of 40ab126a was declared "Close-up" and rendered as a
+// consistent-style two-shot. Limiting close-ups would have missed it entirely.
+//
+// TWO DIRECTIONS, by owner ruling, because the fix is not "make the hero less
+// real" — it is "one rendering level per frame", and which level depends on the
+// style the customer bought:
+//   - drawn styles      → the hero is drawn at the OTHERS' level of stylisation;
+//   - "בדיוק כמו בתמונה" → the others are rendered at the HERO'S level of realism.
+// The second direction matters as much as the first: in the realistic style a
+// Pixar mother standing beside a lifelike child is the identical defect with
+// the sign flipped.
+//
+// This is NOT a relaxation of law 1. It is the scandi ruling of 2026-12-02 —
+// "the style decides how the face is drawn; the reference decides which child
+// it is" — generalised from one style to all five, exactly as it is written in
+// LIFEBOOK_SPEC.md §1א. Identity is still required in full; it is measured in
+// the FEATURES (face shape, eye shape and colour, hair, skin tone, apparent
+// age, permanent marks), not in the level of photographic realism.
+const STYLE_UNIFORMITY_DRAWN =
+  " ONE single drawing style for every face in the frame. Draw the hero's face at exactly the same" +
+  " level of stylisation as every other character in the illustration — the same degree of" +
+  " simplification, the same shading, the same eye rendering, the same skin treatment. The hero's" +
+  " face must never be more photographic, more realistically lit or more finely detailed than the" +
+  " faces beside it; a parent and a child standing together must look as though one artist drew" +
+  " both. The reference photograph decides WHICH child this is — face shape, eye shape and colour," +
+  " hair colour, texture, length and style, skin tone, apparent age, and permanent identifying" +
+  " marks such as freckles, dimples, glasses or a mole — and within this drawing style the child" +
+  " must still be recognised immediately as that child. The style decides HOW the face is drawn;" +
+  " the reference decides WHICH child it is. Identity lives in the features, not in the level of" +
+  " realism.";
+
+const STYLE_UNIFORMITY_REAL =
+  " ONE single level of realism for every face in the frame. Every other character — parent," +
+  " sibling, friend, teacher, neighbour — is rendered with the same lifelike, true-to-life detail" +
+  " as the hero: real skin, real hair texture, natural human eye size and facial proportions," +
+  " lit by the same light. No character beside the hero may be drawn as a stylised or cartoon" +
+  " figure with enlarged eyes, a shrunken nose or a smoothed face. The hero is the only one whose" +
+  " likeness comes from the reference photograph; everyone else is invented — but invented at the" +
+  " same level of realism, so that one artist appears to have rendered the whole frame.";
 
 // STYLE_LOCK strings — approved by the owner's eye, 2026-12-02, against the
 // reference photo and the fictional stand-in at 1024×1536. Do not soften or
@@ -350,7 +439,11 @@ function buildStyleLock(illustrationStyleKey) {
   const raw = (illustrationStyleKey || "").toLowerCase().trim();
   const key = STYLE_NAME_MAP[raw] || raw;
   const style = STYLE_LOCK[key] || STYLE_LOCK.watercolor;
-  return `${style}${NO_TEXT}${IDENTITY_RULE}${NO_EXTRAS}`;
+  // The uniformity rule branches on the ONLY style where the realism is the
+  // product. An unknown key falls back to watercolor above, so it correctly
+  // lands in the drawn branch here too.
+  const uniformity = key === "truetophoto" ? STYLE_UNIFORMITY_REAL : STYLE_UNIFORMITY_DRAWN;
+  return `${style}${NO_TEXT}${IDENTITY_RULE}${NO_EXTRAS}${uniformity}`;
 }
 
 // Replace words that tend to trigger the safety filter on child images
@@ -388,7 +481,9 @@ function softenPrompt(prompt) {
 // Image-to-image generation using openai.images.edit
 // referenceBuffer: Buffer of the cropped photo (PNG/JPEG)
 // scenePrompt: STYLE_LOCK + scene description + "Portrait orientation."
-async function generatePageImageV2(referenceBuffer, scenePrompt, attempt = 0) {
+// Rate-limit rule and wait live in ratelimit.js so a test can exercise the
+// live rule rather than a re-typed copy of it.
+async function generatePageImageV2(referenceBuffer, scenePrompt, attempt = 0, rateAttempt = 0) {
   const isSafety = (msg) =>
     typeof msg === "string" &&
     (msg.includes("safety system") || msg.includes("content_policy") || msg.includes("rejected") || msg.includes("moderation_blocked"));
@@ -404,13 +499,26 @@ async function generatePageImageV2(referenceBuffer, scenePrompt, attempt = 0) {
     });
     return resp;
   } catch (err) {
+    // Rate limit first: it is not a safety refusal and must not consume the
+    // generic error budget, because the prompt is fine and only time will fix
+    // it. Its own counter, so a throttled book waits instead of failing.
+    if (isRateLimit(err)) {
+      if (rateAttempt < RATE_LIMIT_MAX_ATTEMPTS) {
+        const waitMs = rateLimitWaitMs(err, rateAttempt);
+        console.warn(`[image-edit] rate limited (429) — waiting ${Math.round(waitMs/1000)}s then retrying (rate attempt ${rateAttempt+1}/${RATE_LIMIT_MAX_ATTEMPTS})`);
+        await new Promise(r => setTimeout(r, waitMs));
+        return generatePageImageV2(referenceBuffer, scenePrompt, attempt, rateAttempt + 1);
+      }
+      console.error(`[image-edit] still rate limited after ${RATE_LIMIT_MAX_ATTEMPTS} waits — giving up on this attempt`);
+      throw err;
+    }
     if (isSafety(err?.message) && attempt < 2) {
       console.warn(`[image-edit] Safety filter triggered (attempt ${attempt+1}), retrying with softened prompt`);
-      return generatePageImageV2(referenceBuffer, softenPrompt(scenePrompt), attempt + 1);
+      return generatePageImageV2(referenceBuffer, softenPrompt(scenePrompt), attempt + 1, rateAttempt);
     }
     if (!isSafety(err?.message) && attempt < 3) {
       await new Promise(r => setTimeout(r, 2000 * (attempt + 1)));
-      return generatePageImageV2(referenceBuffer, scenePrompt, attempt + 1);
+      return generatePageImageV2(referenceBuffer, scenePrompt, attempt + 1, rateAttempt);
     }
     throw err;
   }
@@ -517,100 +625,34 @@ function sanitizeStoryPayload(obj = {}) {
   };
 }
 
-// ── Law 1.3 filter: appearance words must never reach an image instruction ───
-// LIFEBOOK_SPEC.md §1א: the child's appearance comes from the reference photo
-// and from nothing else. Words compete with the photo and drift the face. This
-// was measured in production, not theorised. Running this filter over the 60
-// imagePrompts of the five surviving books catches 4 of them, e.g. book 05c74aed
-// page 0 asking for "a cheerful toddler with curly dark hair" and page 3 for
-// "his round face", while the photograph had already decided both.
-//
-// Two things about this filter, on purpose:
-//  1. It runs on the FIRST attempt. softenPrompt() only ever ran after a safety
-//     refusal, so in the normal case nothing was filtered at all.
-//  2. It is blunt, and should stay blunt. It would rather delete a harmless
-//     phrase than wave one appearance word through. If a scene loses something
-//     it needed, the bug is in the prompt that produced the word, not here.
-//
-// It cannot tell a pointer from a description — "same hair as the reference
-// photo" is compliant and will still be stripped. That is the safe direction to
-// be wrong in: the edit call already has the photo, so the pointer is redundant.
-// Each pattern swallows the WHOLE noun phrase, determiner and the introducing
-// "with"/"having" included. Deleting only the adjective leaves an orphaned noun —
-// "his curly hair catching the light" became "his catching the light" — and
-// broken grammar is noise the image model still has to read.
-const DET = String.raw`(?:(?:with|having)\s+)?(?:his|her|their|its|the|a|an)?\s*`;
-const HAIR_ADJ  = "short|long|shoulder-length|chin-length|cropped|curly|wavy|straight|messy|tousled|neat|thick|fine|soft|shiny|dark|light|black|brown|blonde|blond|red|ginger|auburn|golden|chestnut|sandy";
-// Eyes need a COLOUR word to match. Measured reason: "The cat looks excited,
-// with big eyes and a playful posture" (book 1b0bf073 page 3) is scene detail
-// about an animal, and a size-only rule deleted it for no identity gain. The
-// cost of requiring colour is that a shape-only description of the child's eyes
-// slips through; that is rarer, and the photo still outvotes it in the edit call.
-const EYE_SIZE  = "big|bright|large|wide|round|sparkling|shining|gentle|soft|deep|almond-shaped";
-const EYE_COLOR = "blue|brown|green|hazel|grey|gray|amber|dark|light";
-const SKIN_ADJ  = "fair|pale|light|olive|tan|tanned|dark|deep|brown|ebony|warm|medium|golden";
-const FEATURE   = "face|facial features|features|hair|skin|skin tone|eyes|eye colour|eye color|appearance|look|looks";
-
-const APPEARANCE_PATTERNS = [
-  // hair
-  [new RegExp(String.raw`\b${DET}(?:(?:${HAIR_ADJ})[\s,]+(?:and\s+)?){1,4}hair\b`, "gi"), "hair"],
-  [new RegExp(String.raw`\b(?:curly|wavy|straight|dark|fair|light|red|black|brown|blonde|blond|golden)-haired\b`, "gi"), "hair"],
-  [/\b(?:blonde|blond|brunette|redhead|ginger-haired)\b/gi, "hair colour"],
-  [new RegExp(String.raw`\b${DET}(?:ponytails?|pigtails|braids|braided|plaits|bangs|fringe|afro|dreadlocks|ringlets|curls)\b`, "gi"), "hairstyle"],
-  // eyes
-  [new RegExp(String.raw`\b${DET}(?:(?:${EYE_SIZE})\s+){0,2}(?:(?:${EYE_COLOR})[\s,]+(?:and\s+)?){1,2}eyes\b`, "gi"), "eye colour"],
-  [/\b(?:blue|brown|green|hazel|grey|gray|dark|light)-eyed\b/gi, "eye colour"],
-  // skin
-  [new RegExp(String.raw`\b${DET}(?:${SKIN_ADJ})[- ]skinned\b`, "gi"), "skin tone"],
-  [new RegExp(String.raw`\b${DET}(?:${SKIN_ADJ})\s+(?:skin|complexion)\b`, "gi"), "skin tone"],
-  [new RegExp(String.raw`\b${DET}skin tone\b`, "gi"), "skin tone"],
-  [new RegExp(String.raw`\b${DET}freckl\w*`, "gi"), "identifying mark"],
-  [new RegExp(String.raw`\b${DET}dimple\w*`, "gi"), "identifying mark"],
-  // apparent age and build — law 1 keeps both at whatever the photo shows
-  [/\b(?:toddler|baby|infant|newborn|preschooler|teenager|teenage|teen|adolescent)\b/gi, "apparent age"],
-  [/\b(?:chubby|plump|skinny|slim|slender|petite|stocky)\b/gi, "build"],
-  // face shape
-  [new RegExp(String.raw`\b${DET}(?:round|oval|heart-shaped|chubby|soft|rounded)\s+face\b`, "gi"), "face shape"],
-  // Claims of consistency. These are descriptions wearing a promise: "the same
-  // face and hair as the previous page" tells the model to invent a face and
-  // keep it, when the reference photo has already decided. The trailing
-  // "as the previous page" / "in every scene" goes with it.
-  [new RegExp(String.raw`\b(?:with\s+)?the\s+same\s+(?:${FEATURE})(?:(?:,|\s+and)\s+(?:${FEATURE}))*(?:\s+as\s+(?:in\s+)?(?:the\s+)?(?:previous|first|other|earlier|every|all)\s+\w+|\s+in\s+(?:every|all)\s+\w+|\s+as\s+before|\s+throughout)?`, "gi"), "appearance claim"],
-  [new RegExp(String.raw`\b(?:with\s+)?same\s+(?:${FEATURE})(?:(?:,|\s+and)\s+(?:${FEATURE}))*(?:\s+as\s+(?:in\s+)?(?:the\s+)?(?:previous|first|other|earlier|every|all)\s+\w+|\s+in\s+(?:every|all)\s+\w+|\s+as\s+before|\s+throughout)?`, "gi"), "appearance claim"],
-];
-
-function stripAppearanceWords(text = "") {
-  let out = text;
-  const removed = [];
-  for (const [re, label] of APPEARANCE_PATTERNS) {
-    out = out.replace(re, (m) => { removed.push(`${label}:"${m.trim()}"`); return " "; });
-  }
-  if (removed.length) {
-    // Tidy what the deletions left behind: doubled spaces, orphaned commas, and
-    // the "with"/"and" that used to introduce the phrase that is now gone.
-    // Order matters — dropping the dangling conjunction can create a new pair of
-    // adjacent commas, so the collapse has to come after it, not before.
-    out = out
-      .replace(/\s+/g, " ")
-      .replace(/\b(?:with|having|and)\s*(?=[,.;:]|$)/gi, "")
-      .replace(/\s+(?=[,.;:!?])/g, "")
-      .replace(/,(\s*[,;])+/g, ",")
-      .replace(/([,;:])\s*(?=[.])/g, "")
-      .replace(/^[\s,;:]+/, "")
-      .replace(/[\s,;:]+$/, "")
-      .trim();
-  }
-  return { text: out, removed };
-}
-
+// ── Law 1.3 filter ───────────────────────────────────────────────────────────
+// Moved to law1.js on 2026-12-07, with the owner's scope fix (the filter is
+// about the CHILD, not about the mother) and the truncation fix. It lives in a
+// module so tools/dump-appearance-filter.mjs can IMPORT the live filter;
+// importing server.js would start a listening server, and the old way of
+// testing it — slicing the lines out with sed — tested a copy.
 function sanitizeImagePrompt(text = "", where = "") {
   const base = sanitizeBrandTerms(text)
     .replaceAll(/\blogo\b/gi,      "symbol")
     .replaceAll(/\bbrand\b/gi,     "design")
     .replaceAll(/\btrademark\b/gi, "graphic detail");
-  const { text: clean, removed } = stripAppearanceWords(base);
+  const { text: clean, removed, spared } = stripAppearanceWords(base);
   if (removed.length) {
     console.warn(`law 1.3 filter${where ? ` [${where}]` : ""}: stripped ${removed.length} appearance phrase(s) — ${removed.join(" | ")}`);
+  }
+  // Reported, not silent. A phrase this filter decided NOT to delete is a
+  // judgement it made about who the sentence is describing, and a wrong
+  // judgement here is a law 1.3 breach. It goes in the log either way.
+  if (spared.length) {
+    console.warn(`law 1.3 filter${where ? ` [${where}]` : ""}: kept ${spared.length} appearance phrase(s) for a non-hero — ${spared.join(" | ")}`);
+  }
+  // A truncation reaching an illustrator is the defect this fix exists to kill,
+  // so it is detected rather than trusted. Loud, and the page still goes out:
+  // the prompt is readable, and a hard stop here would fail books on a cleanup
+  // bug rather than on a law.
+  const broken = findTruncation(clean);
+  if (broken.length) {
+    console.error(`law 1.3 filter${where ? ` [${where}]` : ""}: TRUNCATION left behind — ${broken.join(" | ")} — in: ${clean}`);
   }
   return clean;
 }
@@ -808,6 +850,38 @@ async function getBookLight(bookId) {
     .maybeSingle();
   if (error) throw error;
   return dbRowToBook(data);
+}
+
+// The memory behind "do not draw the same skeleton twice in a row" (owner
+// ruling 2026-12-08: it lives in the DATABASE, not in a local file, because the
+// engine will move back to a server).
+//
+// It reads the draw out of generated_book with a JSON selector, so the big
+// column is never pulled over the wire — the same reason getBookLight exists.
+// The draw is stored inside generated_book beside law3Record rather than in a
+// column of its own: a new column needs a migration in the Supabase dashboard,
+// and a memory that only works after somebody clicks something is a memory that
+// will be missing on the first book after the move.
+//
+// Failure returns an empty memory and says so. A draw with no memory is still a
+// draw — it just cannot avoid the last few books — and that is far better than
+// failing a customer's book over a variety nicety.
+async function recentVarietyDraws(limit = 6) {
+  try {
+    const { data, error } = await supabase
+      .from("books")
+      .select("book_id, created_at, generated_book->varietyDraw")
+      .order("created_at", { ascending: false })
+      .limit(limit * 4); // most rows have no draw yet; over-fetch, then filter
+    if (error) throw error;
+    return (data || [])
+      .map(r => r.varietyDraw)
+      .filter(d => d && typeof d === "object")
+      .slice(0, limit);
+  } catch (e) {
+    console.warn(`variety: could not read recent draws (${e.message}) — drawing without memory`);
+    return [];
+  }
 }
 
 async function updateBook(bookId, patch) {
@@ -1079,8 +1153,12 @@ app.get("/api/test-openai", async (req, res) => {
       ? `${process.env.OPENAI_API_KEY.substring(0, 8)}...`
       : "NOT SET";
     console.log(`[test-openai] key=${keySnippet}`);
+    // WRITER_MODEL, not a hardcoded model name. A health check is only useful if
+    // it exercises the model the engine actually calls; this one named gpt-4o-mini,
+    // which is retired on 2026-01-14 and no longer used anywhere in the pipeline,
+    // so it would have started failing while the engine was perfectly healthy.
     const completion = await openai.chat.completions.create({
-      model: "gpt-4o-mini",
+      model: WRITER_MODEL,
       messages: [{ role: "user", content: "Say hello in one word." }],
       max_tokens: 10
     });
@@ -2433,7 +2511,7 @@ async function buildTemplateStoryPrompt(templateSlug, inputs, bookLanguage) {
   // What a template book still does NOT get is any check: the skeletons set
   // their own page structure in the DB, so the measured gates below run on the
   // wizard path only. A template book gets law 3 asked for, not enforced.
-  const writingRules = `${law3Rules(inputs.childAge || "", inputs.childGender || "", bookLanguage)}\n\n${langRule}`;
+  const writingRules = `${law3Rules(inputs.childAge || "", inputs.childGender || "", bookLanguage, inputs.childName || "")}\n\n${langRule}`;
 
   // The hands and outfit rules, shared verbatim with the wizard prompt rather
   // than copied, so the two modes cannot drift. Both earned their place here by
@@ -2526,62 +2604,62 @@ async function runBookGeneration(bookId, opts = {}) {
       const isHebrewBook = bookLanguage === "he" || /[\u0590-\u05FF]/.test(childName + storyIdea);
       console.log(`generate-full [${bookId}]: language=${bookLanguage} (isHebrew=${isHebrewBook}) — imagePrompts always in English`);
 
-      setGenStage(bookId, "analyzing");
-
-      // ── STEP 1: Character reference (photo → DNA + prompt core) ──────────────
-      let characterReference = book.characterReference || null;
-
-      // `!opts.dumpPromptsOnly` first: a dry run must cost NOTHING, and this is a
-      // vision call — the one paid call that sits upstream of the prompt the dry
-      // run exists to print. The writer prompt does not read characterDNA at all
-      // (law 1.3 removed the derived prompt text), so skipping STEP 1 cannot
-      // change a single character of what gets dumped.
-      if (!opts.dumpPromptsOnly && !characterReference && croppedPhoto) {
-        try {
-          const dnaCompletion = await openai.chat.completions.create({
-            model: "gpt-4o-mini",
-            response_format: { type: "json_object" },
-            messages: [{
-              role: "user",
-              content: [
-                {
-                  type: "text",
-                  text: `Analyze the uploaded child photo and return ONLY JSON.\nReturn:\n{\n  "hair": "string",\n  "skin": "string",\n  "eyes": "string",\n  "face": "string",\n  "ageLook": "string",\n  "outfit": "string",\n  "vibe": "string",\n  "summary": "string"\n}\nRules:\n- Focus only on the child\n- Ignore any brand names, logos, copyrighted characters, or toy franchises\n- If clothing includes a recognizable character or logo, describe it generically`
-                },
-                { type: "image_url", image_url: { url: croppedPhoto } }
-              ]
-            }],
-            temperature: 0.2
-          });
-
-          const characterDNA = safeJsonParse(dnaCompletion.choices?.[0]?.message?.content || "{}", {
-            hair: "soft child hair", skin: "warm natural skin tone",
-            eyes: "natural eye color exactly as in the reference photo", face: "soft rounded child face",
-            ageLook: "young child", outfit: "simple timeless child outfit",
-            vibe: "warm curious child", summary: "A warm curious child hero for a magical storybook."
-          });
-
-          // Law 1.3: characterDNA is kept as a RECORD of what the photo showed —
-          // useful when judging a finished book — and is no longer turned into
-          // prompt text. The two derived fields that used to live here are gone:
-          // characterPromptCore (the HAIR/SKIN/EYES block) and
-          // skinToneDescription ([skin, hair].join(" and ")). Both were
-          // descriptions of the child, and both reached image instructions.
-          characterReference = { characterDNA };
-          await updateBookField(bookId, { characterReference });
-        } catch (err) {
-          console.warn("generate-full: character reference failed, continuing without it:", err.message);
-          characterReference = { characterDNA: {} };
-          await updateBookField(bookId, { characterReference });
-        }
-      }
+      // ── STEP 1 is gone — owner ruling 2026-12-07 ────────────────────────────
+      // It was a paid gpt-4o-mini VISION call that described the child's hair,
+      // skin, eyes, face and apparent age, stored as `characterReference`.
+      //
+      // Law 1.3 (2026-12-02) stopped every consumer of it: the two derived
+      // fields that used to reach image prompts — characterPromptCore and
+      // skinToneDescription — were deleted, and the writer prompt never read
+      // characterDNA. From that day the call was a paid write to a column
+      // nothing read. Checked before deleting, because a vision call *could*
+      // have been the only thing validating the upload:
+      //   · it returns no verdict — no "is a child present", no "is the photo
+      //     usable". Eight free-text fields, nothing to branch on;
+      //   · nothing branched on it. Repo-wide, the only readers were the
+      //     waiting screen (existence only, as a fallback — fixed below) and
+      //     print-pdf's `charRef.characterPromptCore ||` fallback, which has
+      //     resolved to its default since law 1.3;
+      //   · its own catch swallowed every failure and carried on. A check that
+      //     cannot fail is not a check.
+      // So nothing is validating the photo today, and deleting this does not
+      // remove a safeguard — it removes the illusion of one. If photo
+      // validation is wanted, it has to be built as a check that can FAIL.
+      //
+      // It also removes the 2027-01-14 gpt-4o-mini retirement from the
+      // customer path, and one paid call per book.
+      //
+      // The "analyzing" stage goes with it: the tracker must not announce a
+      // step that no longer happens. The run now opens on "writing", which
+      // STEP 2 sets.
 
       // Declared here — before STEP 2 sets it and before generateAnyPage reads it
       let templateSkinToneSource = "child";
       let templateCharacterBible = null;
       // Declared here — before STEP 2 if-block so bannedNamesInPrompt can access it even when STEP 2 is skipped
       let templateInputs = {};
-      console.log(`generate-full [${bookId}]: STEP 1 done — character reference ready ${elapsed()}`);
+      // Law 4, declared out here for the same reason: STEP 2 sets it, the
+      // writing loop gates on it, and generateAnyPage reads the cast out of the
+      // stored story — including on a re-run where STEP 2 is skipped entirely
+      // because the story already exists. Null means "law 4 does not apply to
+      // this book", which is the case for every template book.
+      let law4 = null;
+      let law4SinglePlace = false;
+      // The skeleton draw, declared out here for the same reason as law4: STEP 2
+      // draws it, the prompt carries it, and it is stored with the story so the
+      // NEXT book can exclude what this one was dealt. Null means no draw was
+      // made for this book — a template book, or a re-run where STEP 2 is
+      // skipped because the story already exists.
+      let variety = null;
+      // Law 3's final verdict, declared out here on purpose. STEP 2's own catch
+      // (search "STEP 2 FAILED") replaces the story with an ENGLISH PLACEHOLDER
+      // book and carries on to illustrate it, so a `throw` raised inside the
+      // law-3 ladder would be swallowed there and turn a blocked book into
+      // twelve paid illustrations of "Page 1 of X's magical adventure". The
+      // ladder therefore records the reason here and the stop happens after
+      // that catch, before STEP 3.
+      let law3Blocked = null;
+      console.log(`generate-full [${bookId}]: no photo-analysis step — the photo goes straight to images.edit (law 1.1) ${elapsed()}`);
 
       // ── STEP 2: Generate story text ───────────────────────────────────────────
       // `opts.dumpPromptsOnly ||` so a dry run works on ANY book, including one
@@ -2635,8 +2713,37 @@ async function runBookGeneration(bookId, opts = {}) {
           // looked like its work was the tense rule all along. What finally
           // moved emotion labels to zero was not a better sentence but the
           // editor pass plus a blocking check.
-          const writingRules = law3Rules(childAge, childGender, bookLanguage);
-          storyPrompt = `You are a premium personalized children's book writer.\n\n${writingRules}\n\nChild name: ${sanitizeBrandTerms(childName)}\nChild age: ${childAge}\nChild gender: ${childGender}\nStory direction: ${sanitizeBrandTerms(storyIdea)}\nIllustration style: ${safeStyle}\n${law3SampleBlock(bookLanguage)}\nReturn ONLY JSON:\n{\n  "title": "string",\n  "subtitle": "string",\n  "outfit": "string",\n  "coverMoment": "string",\n  "pages": [\n    {\n      "text": "string",\n      "imagePrompt": "string",\n      "outfit": "string",\n      "hands": "string"\n    }\n  ]\n}\n\nRules:\n- Exactly 12 story pages\n- The child must clearly be the hero\n- imagePrompt describes the SCENE ONLY — the action, the place, the props, the other characters, and the camera framing. It must NEVER describe the hero's appearance: not hair, not eyes, not skin, not face, not age, not build, not identifying marks, and never a claim such as "the same face as the previous page". Clothing is the one thing that is not part of identity — it comes from the story, not from the photograph — and it has its own fields, so keep it out of imagePrompt too. The hero's identity comes from the reference photograph at illustration time, not from your words — appearance words compete with the photograph and make the child drift into a different child. Refer to the hero only as "the young storybook hero" (for a boy) or "the young storybook heroine" (for a girl) — never "the child", "boy", or "girl", and never a real person or a photograph.\n- Each imagePrompt must be written FROM THAT PAGE'S OWN TEXT. Name the specific action happening in that page's sentences, the place it happens, every object and prop the text mentions, and every other character present (animals, friends, family) with a brief visual description that keeps them clearly distinct from the hero. If an imagePrompt could be swapped with another page's imagePrompt without anyone noticing, it is wrong — rewrite it.\n${HANDS_FIELD_RULE}\n${OUTFIT_FIELD_RULE}\n- "coverMoment" is EXTRA and is NOT one of the twelve pages. Do not spend a page on it and do not shorten the story for it: the "pages" array must still contain exactly 12 entries, and coverMoment re-uses a moment that already happens on one of them. (Measured 2026-12-03: without this sentence the model returned 11 pages three attempts running, having quietly given the twelfth to the cover.) It is ONE single representative moment from the story, for the cover illustration. Write it exactly like an imagePrompt — action, place, props, other characters, camera framing, and what the hands are doing — with no clothing (the book outfit is added for you), and include the hero EXACTLY ONCE. It must be one scene, in one place, at one instant. Never a summary of the whole story, never two or three scenes combined, never a montage, collage, inset panels or vignettes. Choose the single image that would make a child want to open the book.\n- Vary the camera across the twelve pages. Begin every imagePrompt with exactly one of these framings: "Wide establishing shot", "Full-body shot", "Medium shot", or "Close-up". Across the twelve pages use "Wide establishing shot" at least three times, "Full-body shot" at least three times, and "Close-up" no more than twice. Choose the framing that the page's own moment calls for — a quiet bedtime page, a running page, and a group page must not be framed alike.\n- No page numbers inside text\n- No brand names\n- Do not mention copyrighted characters or logos\n- Language: ${bookLanguage === "en" ? "Write the ENTIRE story in English only." : HEBREW_LANGUAGE_RULE} Keep every field the illustrator reads always in English for image generation — imagePrompt, coverMoment, and the "outfit" and "hands" fields at both book and page level — ENTIRELY in English, including the names of animals and secondary characters. Never put a Hebrew word inside them. Refer to a secondary character by a plain English description ("the little fox", "her grandmother"), not by its Hebrew name: Hebrew letters inside an image instruction invite the illustrator to draw lettering, which is forbidden.`;
+          const writingRules = law3Rules(childAge, childGender, bookLanguage, childName);
+
+          // ── Law 4, wizard only ────────────────────────────────────────────
+          // The standard in force. For ages 2-4 it is one of two candidate
+          // standards the owner has not chosen between yet; opts.law4Variant
+          // selects which, so the two test books can differ in nothing else.
+          law4 = law4Standard(childAge, opts.law4Variant || "narrow");
+          // The customer's request beats the standard — but only when somebody
+          // says so explicitly. shouldWarnAboutSinglePlace only WARNS, because
+          // no check can tell "it starts at home" from "keep it all at home",
+          // and a check that guesses wrong either invents a journey she did not
+          // ask for or quietly waives a standard she did.
+          law4SinglePlace = opts.singlePlaceRequested === true;
+          const spHint = shouldWarnAboutSinglePlace(storyIdea);
+          if (spHint && !law4SinglePlace) {
+            console.warn(`generate-full [${bookId}]: ⚠️ law 4 — the story idea may be asking for ONE place (${spHint.join(", ")}), and the variety standard is STILL ON. Re-run with singlePlaceRequested:true to waive it. Not inferred on purpose.`);
+          }
+          console.log(`generate-full [${bookId}]: law 4 standard — ${law4.label}${law4SinglePlace ? " · מקום אחד לפי בקשת הלקוח" : ""}`);
+
+          // ── The skeleton draw, wizard only ──────────────────────────────
+          // Drawn here, before the prompt is built, because the prompt carries
+          // it. The memory is read from the last few books so two books made in
+          // one sitting do not open in the same place with the same friend.
+          variety = drawVariety({ storyIdea, recent: await recentVarietyDraws() });
+          const standing = Object.entries(variety.standDown || {});
+          console.log(`generate-full [${bookId}]: הגרלת שלד — פתיחה=${variety.openingPlace || "ירדה"} · מכשול=${variety.obstacle} · תפנית=${variety.twist} · כותרת=${variety.titlePattern} · דמות=${variety.metName || "ירדה"}`);
+          for (const [field, why] of standing) {
+            console.log(`generate-full [${bookId}]: הגרלת שלד — ${field} לא הוגרל: ${why}`);
+          }
+
+          storyPrompt = `You are a premium personalized children's book writer.\n\n${writingRules}\n\nChild name: ${sanitizeBrandTerms(childName)}\nChild age: ${childAge}\nChild gender: ${childGender}\nStory direction: ${sanitizeBrandTerms(storyIdea)}\nIllustration style: ${safeStyle}\n${law3SampleBlock(bookLanguage)}\nReturn ONLY JSON:\n{\n  "title": "string",\n  "subtitle": "string",\n  "outfit": "string",\n  "coverMoment": "string",\n  "scenePlan": {\n    "places": [ { "id": "string", "name": "string", "look": "string" } ],\n    "cast":   [ { "id": "string", "nameInStory": "string", "look": "string", "role": "string" } ],\n    "plot":   { "goal": "string", "obstacle": "string", "twist": "string", "ending": "string" }\n  },\n  "pages": [\n    {\n      "text": "string",\n      "imagePrompt": "string",\n      "outfit": "string",\n      "hands": "string",\n      "place": "string",\n      "sceneChange": "string",\n      "situation": "string",\n      "characters": ["string"],\n      "wow": false,\n      "humour": false,\n      "warmth": false\n    }\n  ]\n}\n\nRules:\n- Exactly 12 story pages\n- The child must clearly be the hero\n- imagePrompt describes the SCENE ONLY — the action, the place, the props, the other characters, and the camera framing. It must NEVER describe the hero's appearance: not hair, not eyes, not skin, not face, not age, not build, not identifying marks, and never a claim such as "the same face as the previous page". Clothing is the one thing that is not part of identity — it comes from the story, not from the photograph — and it has its own fields, so keep it out of imagePrompt too. The hero's identity comes from the reference photograph at illustration time, not from your words — appearance words compete with the photograph and make the child drift into a different child. Refer to the hero only as "the young storybook hero" (for a boy) or "the young storybook heroine" (for a girl) — never "the child", "boy", or "girl", and never a real person or a photograph.\n- Each imagePrompt must be written FROM THAT PAGE'S OWN TEXT. Name the specific action happening in that page's sentences, the place it happens, every object and prop the text mentions, and every other character present (animals, friends, family) — named the way the cast list names them and NOT described again. Their looks are spliced into every page they appear on from the cast list, by the engine; a second description written here can only contradict the first one. If an imagePrompt could be swapped with another page's imagePrompt without anyone noticing, it is wrong — rewrite it.\n${HANDS_FIELD_RULE}\n${OUTFIT_FIELD_RULE}\n- "coverMoment" is EXTRA and is NOT one of the twelve pages. Do not spend a page on it and do not shorten the story for it: the "pages" array must still contain exactly 12 entries, and coverMoment re-uses a moment that already happens on one of them. (Measured 2026-12-03: without this sentence the model returned 11 pages three attempts running, having quietly given the twelfth to the cover.) It is ONE single representative moment from the story, for the cover illustration. Write it exactly like an imagePrompt — action, place, props, other characters, camera framing, and what the hands are doing — with no clothing (the book outfit is added for you), and include the hero EXACTLY ONCE. It must be one scene, in one place, at one instant. Never a summary of the whole story, never two or three scenes combined, never a montage, collage, inset panels or vignettes. Choose the single image that would make a child want to open the book.\n- Vary the camera across the twelve pages. Begin every imagePrompt with exactly one of these framings: "Wide establishing shot", "Full-body shot", "Medium shot", or "Close-up". Across the twelve pages use "Wide establishing shot" at least three times, "Full-body shot" at least three times, and "Close-up" no more than twice. Choose the framing that the page's own moment calls for — a quiet bedtime page, a running page, and a group page must not be framed alike.\n- No page numbers inside text\n- No brand names\n- Do not mention copyrighted characters or logos\n- Language: ${bookLanguage === "en" ? "Write the ENTIRE story in English only." : HEBREW_LANGUAGE_RULE} Keep every field the illustrator reads always in English for image generation — imagePrompt, coverMoment, and the "outfit" and "hands" fields at both book and page level — ENTIRELY in English, including the names of animals and secondary characters. Never put a Hebrew word inside them. Refer to a secondary character by a plain English description ("the little fox", "her grandmother"), not by its Hebrew name: Hebrew letters inside an image instruction invite the illustrator to draw lettering, which is forbidden. The one exception is "nameInStory" in the cast list, which must be the name EXACTLY as the story text writes it, in the story's own language — the engine uses it to check that nobody in the words is missing from the pictures, and it is never sent to the illustrator.\n${law4Rules({ childAge, childName, standard: law4, singlePlaceRequested: law4SinglePlace })}${varietyRules(variety, { childAge })}`;
         }
 
         // ── OpenAI call (identical for both modes) — up to 2 retries if <12 pages ──
@@ -2679,6 +2786,33 @@ async function runBookGeneration(bookId, opts = {}) {
             // The cover is one moment, not the whole story. Passed through the
             // law 1.3 filter like any other image instruction.
             coverMoment: sanitizeImagePrompt(String(data.coverMoment || "").trim(), "cover moment"),
+            // Law 4's declarations. Kept for every book, including template
+            // books, where it simply comes back empty — storing an empty plan
+            // is cheaper than a field that sometimes does not exist. Note what
+            // is NOT done here: the cast "look" is not passed through
+            // sanitizeImagePrompt, because it is a secondary character's
+            // appearance on purpose and the law 1.3 filter is what would delete
+            // it. It is protected with sentinels at the point of use instead.
+            scenePlan: parseScenePlan(data),
+            // The standard this book was WRITTEN under, stored with it. A
+            // re-run weeks later has to splice the same cast looks into the
+            // same pages, and inferring that from the age re-decides it rather
+            // than recovering it — the age standard could have changed, or the
+            // run could have been given a variant. Null on a template book,
+            // where law 4 does not apply at all. The resume branch reads this
+            // first and only falls back to inference for books stored before
+            // the field existed.
+            law4: law4 || null,
+            law4SinglePlace,
+            // The skeleton draw, stored FLAT (openingPlace, obstacle, twist,
+            // titlePattern, metName at the top level) because that is the shape
+            // recentVarietyDraws() reads back with `generated_book->varietyDraw`
+            // to build the next book's memory. The writer's echo rides along in
+            // a sub-key, where it cannot be mistaken for the draw itself: the
+            // memory must exclude what we DEALT, not what the model says it did.
+            // Null on a template book — no draw was made, and an empty object
+            // would read like a draw of nothing.
+            varietyDraw: variety ? { ...variety, echo: parseVarietyEcho(data) } : null,
             pages:    Array.isArray(data.pages)
               ? data.pages.slice(0, 12).map((p, i) => {
                   // The outfit and the hands arrive as their own fields and are
@@ -2697,7 +2831,10 @@ async function runBookGeneration(bookId, opts = {}) {
                     text:        sanitizeBrandTerms(String(p.text || "").trim()),
                     imagePrompt: composeImagePrompt(scene, pageOutfit, hands),
                     outfit:      pageOutfit,
-                    hands
+                    hands,
+                    // Law 4's per-page declarations. Structural fields only —
+                    // nothing here is sent to the illustrator as prose.
+                    ...parsePagePlan(p),
                   };
                 })
               : []
@@ -2747,7 +2884,13 @@ async function runBookGeneration(bookId, opts = {}) {
           // ships: a short book outranks any language slip, and among equals the
           // one with fewer Latin words wins.
           let best = null, bestScore = Infinity;
+          // Kept for the record the owner approved on 2026-12-07: how many
+          // writing attempts this book actually cost. The loop variable dies
+          // with the loop, and "3 attempts" and "1 attempt" are a different
+          // book quality-wise even when both end in PASS.
+          let storyAttempts = 0;
           for (let attempt = 1; attempt <= MAX_STORY_ATTEMPTS; attempt++) {
+            storyAttempts = attempt;
             console.log(`generate-full [${bookId}]: STEP 2 attempt ${attempt}/${MAX_STORY_ATTEMPTS}`);
             setGenStage(bookId, "writing", attempt > 1 ? `attempt ${attempt}` : "");
             const completion = await callWriter(WRITER_MODEL, storyPrompt + pageSuffix, `story a${attempt}`, bookId);
@@ -2764,13 +2907,30 @@ async function runBookGeneration(bookId, opts = {}) {
               ? measureLaw3(candidate, childName, childGender, childAge) : null;
             const law3Fails = law3 ? law3.failures.length : 0;
 
-            const score = (12 - Math.min(candidate.pages.length, 12)) * 100 + intrusions.length + hebrewInImages.length + law3Fails;
+            // Law 4's blocking half, folded into the SAME attempt budget for
+            // the same reason law 3 was: the writer is a reasoning model at
+            // 140-330 s a call, and a third independent retry loop would make
+            // the story step a quarter of an hour. Wizard only — `law4` is null
+            // for a template book, and then nothing here runs. Language-blind
+            // on purpose: unlike law 3, every field law 4 counts is structural
+            // (ids, flags, enums) and the one prose check it does is an exact
+            // search for a name the writer itself declared, so it works in
+            // Hebrew and English alike.
+            const law4Result = law4 && candidate.pages.length
+              ? measureLaw4(candidate, { childAge, childName, standard: law4, singlePlaceRequested: law4SinglePlace })
+              : null;
+            const law4Fails = law4Result ? law4Result.failures.length : 0;
+
+            const score = (12 - Math.min(candidate.pages.length, 12)) * 100 + intrusions.length + hebrewInImages.length + law3Fails + law4Fails;
             if (score < bestScore) { bestScore = score; best = candidate; }
 
-            if (candidate.pages.length === 12 && intrusions.length === 0 && hebrewInImages.length === 0 && law3Fails === 0) {
+            if (candidate.pages.length === 12 && intrusions.length === 0 && hebrewInImages.length === 0 && law3Fails === 0 && law4Fails === 0) {
               generatedBook = candidate;
-              console.log(`generate-full [${bookId}]: STEP 2 — got 12 pages, Hebrew clean, image fields English, law 3 clean, on attempt ${attempt}`);
+              console.log(`generate-full [${bookId}]: STEP 2 — got 12 pages, Hebrew clean, image fields English, law 3 clean${law4Result ? ", law 4 clean" : ""}, on attempt ${attempt}`);
               break;
+            }
+            if (law4Fails) {
+              console.warn(`generate-full [${bookId}]: ⚠️ STEP 2 attempt ${attempt} — GATE law 4: ${law4Fails} failure(s) — ${law4Result.failures.join("; ")}`);
             }
             if (law3Fails) {
               console.warn(`generate-full [${bookId}]: ⚠️ STEP 2 attempt ${attempt} — GATE law 3: ${law3Fails} failure(s) — ${law3.failures.join("; ")}`);
@@ -2790,7 +2950,8 @@ async function runBookGeneration(bookId, opts = {}) {
             generatedBook = best;
             const left = checkStoryLanguage(generatedBook);
             const heb  = checkImageFieldsEnglish(generatedBook);
-            console.error(`generate-full [${bookId}]: ❌ STEP 2 FINAL FAILURE after ${MAX_STORY_ATTEMPTS} attempts — shipping the best of the three: ${generatedBook.pages.length}/12 pages, ${left.length} Latin word(s)${left.length ? ` — ${left.join(", ")}` : ""}, ${heb.length} Hebrew-in-image-field${heb.length ? ` — ${heb.join(", ")}` : ""}`);
+            const l4 = law4 ? measureLaw4(generatedBook, { childAge, childName, standard: law4, singlePlaceRequested: law4SinglePlace }) : null;
+            console.error(`generate-full [${bookId}]: ❌ STEP 2 FINAL FAILURE after ${MAX_STORY_ATTEMPTS} attempts — shipping the best of the three: ${generatedBook.pages.length}/12 pages, ${left.length} Latin word(s)${left.length ? ` — ${left.join(", ")}` : ""}, ${heb.length} Hebrew-in-image-field${heb.length ? ` — ${heb.join(", ")}` : ""}${l4 ? `, law 4 ${l4.blocking ? "PASS" : `FAIL — ${l4.failures.join("; ")}`}` : ""}`);
           }
 
           // ── STEP 2b: editor pass, then the targeted replacement stage ──────
@@ -2833,19 +2994,32 @@ async function runBookGeneration(bookId, opts = {}) {
               for (let round = 1; round <= 2; round++) {
                 const al = measureAgeLanguage(generatedBook.pages, childAge);
                 const sounds = findSoundWords(generatedBook.pages, childName);
-                const nothingToFix = !al.hard.length
+                // al.tooLong counts as something to fix, and it counts in BOTH
+                // rounds like a hard word rather than only in round 1 — owner
+                // ruling 2026-12-07: "לפני עצירה בקול, סבב התיקון הממוקד יפצל
+                // גם משפטים ארוכים מדי. רק אם זה לא עוזר — עצירה."
+                // It belongs here because an over-long sentence is a BLOCKING
+                // failure (law3Failures: "N משפטים ארוכים מ-X מילים"), and it
+                // was the one blocking failure the targeted round was never
+                // asked to repair: the book went straight to the ladder and
+                // then to a loud stop, while the cheap fix — a full stop in the
+                // middle of one sentence — was never requested.
+                const nothingToFix = !al.hard.length && !al.tooLong.length
                   && !(round === 1 && (al.hardAmbiguous.length || sounds.length));
                 if (nothingToFix) {
-                  if (round === 1) console.log(`generate-full [${bookId}]: STEP 2b replacement stage skipped — nothing to fix (0 hard, 0 ambiguous, 0 sound)`);
+                  if (round === 1) console.log(`generate-full [${bookId}]: STEP 2b replacement stage skipped — nothing to fix (0 hard, 0 ambiguous, 0 sound, 0 long)`);
                   break;
                 }
-                const asked = [...al.hard, ...al.hardAmbiguous, ...sounds].map(h => `p${h.i}:${h.w}`);
-                console.log(`generate-full [${bookId}]: STEP 2b replacement round ${round} — ${al.hard.length} hard, ${al.hardAmbiguous.length} ambiguous, ${sounds.length} sound — ${asked.join(", ")}`);
+                const asked = [
+                  ...[...al.hard, ...al.hardAmbiguous, ...sounds].map(h => `p${h.i}:${h.w}`),
+                  ...al.tooLong.map(x => `p${x.i}:long(${x.w}w)`),
+                ];
+                console.log(`generate-full [${bookId}]: STEP 2b replacement round ${round} — ${al.hard.length} hard, ${al.hardAmbiguous.length} ambiguous, ${sounds.length} sound, ${al.tooLong.length} long (max ${al.limits.max}w) — ${asked.join(", ")}`);
                 setGenStage(bookId, "editing", `round ${round}`);
                 const before = generatedBook;
                 const fixed = await callWriterJson(
                   EDITOR_MODEL,
-                  buildFixWordsPrompt({ story: generatedBook, hard: al.hard, ambiguous: al.hardAmbiguous, sounds, childAge, bookLanguage }),
+                  buildFixWordsPrompt({ story: generatedBook, hard: al.hard, ambiguous: al.hardAmbiguous, sounds, tooLong: al.tooLong, childAge, bookLanguage }),
                   `fix${round}`, bookId);
                 if (!Array.isArray(fixed.pages) || fixed.pages.length !== generatedBook.pages.length) {
                   console.warn(`generate-full [${bookId}]: ⚠️ STEP 2b replacement round ${round} returned ${fixed?.pages?.length ?? 0} pages — round discarded`);
@@ -2854,25 +3028,197 @@ async function runBookGeneration(bookId, opts = {}) {
                 generatedBook = mergeEditedText(generatedBook, fixed);
                 const d = diffWords(before, generatedBook, childAge);
                 const after = measureAgeLanguage(generatedBook.pages, childAge);
-                console.log(`generate-full [${bookId}]: STEP 2b replacement round ${round} done — gone: ${d.removed.join(", ") || "—"} | new: ${d.added.join(", ") || "—"} | hard left ${after.hard.length}`);
+                console.log(`generate-full [${bookId}]: STEP 2b replacement round ${round} done — gone: ${d.removed.join(", ") || "—"} | new: ${d.added.join(", ") || "—"} | hard left ${after.hard.length}, long left ${after.tooLong.length}`);
                 if (after.hard.length) {
                   // By name, per the owner ruling — a surviving word is never
                   // reported as a count.
                   console.warn(`generate-full [${bookId}]: ⚠️ STEP 2b hard words SURVIVED round ${round}: ${after.hard.map(h => `page ${h.i} "${h.w}" (${h.level})`).join(" | ")}`);
                 }
+                // Same discipline for sentences: quoted, not counted. A count
+                // cannot be judged, and the quote is what shows whether the
+                // split failed or the split made a new long half.
+                if (after.tooLong.length) {
+                  console.warn(`generate-full [${bookId}]: ⚠️ STEP 2b long sentences SURVIVED round ${round}: ${after.tooLong.map(x => `page ${x.i} (${x.w}w) "${String(x.s).trim()}"`).join(" | ")}`);
+                }
               }
 
-              const finalLaw3 = measureLaw3(generatedBook, childName, childGender, childAge);
-              console.log(`generate-full [${bookId}]: GATE law 3 after editing — ${finalLaw3.blocking ? "PASS" : "FAIL"}${finalLaw3.blocking ? "" : ` — ${finalLaw3.failures.join("; ")}`}`);
+              // ── The post-editor ladder — owner ruling 2026-12-07 ────────────
+              // Until today this gate PRINTED its verdict and shipped the book
+              // either way: "ספר לא יוצא ללקוח אם הוא נכשל בחוק 3 בלי שאף אחד
+              // יודע". Three rungs, cheapest first:
+              //   1. one extra editor round (≈1 writer call, ~40-90 s);
+              //   2. fall back to the pre-edit text — FREE, already in memory —
+              //      but only if that text itself passes;
+              //   3. neither passes → loud failure, no illustrations paid for.
+              // Rung 1 adopts its result ONLY if it passes. Two failing texts
+              // are not ranked by failure count: a count is not a quality, and
+              // picking "the less bad" is how a failing book ships.
+              const verdictOf = m => m.blocking ? "PASS" : `FAIL — ${m.failures.join("; ")}`;
+              const preEditLaw3 = measureLaw3(preEdit, childName, childGender, childAge);
+              let finalLaw3 = measureLaw3(generatedBook, childName, childGender, childAge);
+              let ladder = "edited text passed";
+              console.log(`generate-full [${bookId}]: GATE law 3 after editing — ${verdictOf(finalLaw3)}`);
+
+              if (!finalLaw3.blocking) {
+                console.warn(`generate-full [${bookId}]: ⚠️ law 3 ladder rung 1 — one extra editor round`);
+                setGenStage(bookId, "editing", "law 3 extra round");
+                const again = await callWriterJson(
+                  EDITOR_MODEL,
+                  buildEditorPrompt({ story: generatedBook, childName, childAge, childGender, bookLanguage }),
+                  "editor2", bookId);
+                if (Array.isArray(again.pages) && again.pages.length === generatedBook.pages.length) {
+                  const retry = mergeEditedText(generatedBook, again);
+                  const retryLaw3 = measureLaw3(retry, childName, childGender, childAge);
+                  console.log(`generate-full [${bookId}]: law 3 after the extra round — ${verdictOf(retryLaw3)}`);
+                  if (retryLaw3.blocking) {
+                    generatedBook = retry; finalLaw3 = retryLaw3; ladder = "extra editor round";
+                  }
+                } else {
+                  console.warn(`generate-full [${bookId}]: ⚠️ law 3 ladder rung 1 returned ${again?.pages?.length ?? 0} pages — discarded`);
+                }
+              }
+
+              if (!finalLaw3.blocking && preEditLaw3.blocking) {
+                console.warn(`generate-full [${bookId}]: ⚠️ law 3 ladder rung 2 — reverting to the PRE-EDIT text, which passes. The editor's polish is lost; a failing book is worse.`);
+                generatedBook = preEdit; finalLaw3 = preEditLaw3; ladder = "reverted to the pre-edit text";
+              }
+
+              // The label must say what actually happened. It is initialised to
+              // "edited text passed" and only the two rungs overwrite it, so a
+              // book that failed every rung was recorded as if the edited text
+              // had passed. Caught on book 5906df1a, whose saved record read
+              // "edited text passed" beside postEditVerdict FAIL — a record that
+              // contradicts itself is worse than no record.
+              if (!finalLaw3.blocking) ladder = "no rung passed — the book is blocked";
+
+              // The three lines she approved saving, inside generated_book's
+              // JSONB — no column, no migration (the same reasoning as
+              // setGenerationStatus). They exist only for books written from
+              // now on; an older book has no record and must not be read as
+              // "passed".
+              generatedBook = {
+                ...generatedBook,
+                law3Record: {
+                  storyAttempts,
+                  preEditVerdict:  verdictOf(preEditLaw3),
+                  postEditVerdict: verdictOf(finalLaw3),
+                  ladder,
+                  at: new Date().toISOString(),
+                },
+              };
+              console.log(`generate-full [${bookId}]: law 3 record — attempts=${storyAttempts} · pre-edit ${verdictOf(preEditLaw3)} · shipped ${verdictOf(finalLaw3)} · ${ladder}`);
               console.log(formatMeasurement(finalLaw3, `book ${bookId}`));
+
+              // Law 4 re-measured after the editor, and reported rather than
+              // enforced. The editor only rewrites prose, and mergeEditedText
+              // spreads the original page, so every structural field law 4
+              // counts survives untouched — but it CAN rename a character
+              // inside the text, and then the "named in the words, missing from
+              // the pictures" check has a different answer than it had before.
+              // Worth seeing. Not worth re-running a whole story for.
+              if (law4) {
+                const afterEdit = measureLaw4(generatedBook, { childAge, childName, standard: law4, singlePlaceRequested: law4SinglePlace });
+                console.log(`generate-full [${bookId}]: law 4 after editing — ${afterEdit.blocking ? "PASS" : `still ${afterEdit.failures.length} failure(s): ${afterEdit.failures.join("; ")}`} (report only at this stage)`);
+              }
             } catch (editErr) {
               // The story already exists and is already good enough to ship.
               // Losing the polish is a quality regression; losing the book is a
               // failed order. So this catch keeps the unedited story.
               console.error(`generate-full [${bookId}]: ⚠️ STEP 2b editing FAILED — ${editErr.message} — shipping the unedited story`);
             }
+
+            // Rung 3, and the reason it sits OUTSIDE the catch above: that catch
+            // exists to ship an unedited story rather than lose a book, so a
+            // throw inside it would be swallowed and the gate would go quiet
+            // again. This is the last word on the text — it measures what is
+            // actually about to be illustrated, whatever path got us here,
+            // including the path where the editor call itself threw.
+            //
+            // "Loud" is already built: the outer catch records
+            // generationStatus=failed, alerts the owner and returns before
+            // STEP 3, so not one illustration is paid for.
+            const shipping = measureLaw3(generatedBook, childName, childGender, childAge);
+            if (!generatedBook.law3Record) {
+              generatedBook = {
+                ...generatedBook,
+                law3Record: {
+                  storyAttempts,
+                  preEditVerdict:  "not measured — the editing step threw before the ladder",
+                  postEditVerdict: shipping.blocking ? "PASS" : `FAIL — ${shipping.failures.join("; ")}`,
+                  ladder: "editing threw; unedited story measured",
+                  at: new Date().toISOString(),
+                },
+              };
+            }
+            if (!shipping.blocking) {
+              console.error(formatMeasurement(shipping, `book ${bookId} — נכשל בחוק 3`));
+              law3Blocked = `${shipping.failures.length} failure(s): ${shipping.failures.join("; ")}`;
+            }
           } else if (!isHebrewBook) {
             console.warn(`generate-full [${bookId}]: STEP 2b skipped — language=${bookLanguage}. Law 3 was asked for in the prompt but NOT measured: law3.js reads Hebrew only. See LIFEBOOK_SPEC.md §1ב.`);
+          }
+
+          // ── STEP 2c: the art director ─────────────────────────────────────
+          // Owner ruling 2026-12-08, on seeing twelve pages that each obeyed
+          // every rule and still looked alike: "the cover is designed as a
+          // picture, the pages are translations of the text." This stage reads
+          // the FINISHED story and redesigns the twelve illustration
+          // instructions — camera angle, life in the background, a recurring
+          // animal with its own small story, one imagination page. It never
+          // touches a word of the text.
+          //
+          // Three deliberate decisions here:
+          //  1. Wizard only, gated on `law4`, because the director reads the
+          //     declared places and cast. A template carries its own bible.
+          //  2. It does NOT run on a book that failed law 3 — that book is about
+          //     to be thrown two blocks below, and a text call on it is money
+          //     spent on a book nobody will see.
+          //  3. A director that fails its own gate twice is DROPPED, and the
+          //     writer's own imagePrompts ship untouched. It is an enhancement,
+          //     not a law: the two supreme laws and law 3 are the things worth
+          //     failing a book over, and "the pictures could have been better"
+          //     is not one of them. The log says so out loud when it happens.
+          if (law4 && !law3Blocked) {
+            try {
+              let direction = null, dm = null, feedback = "";
+              for (let attempt = 1; attempt <= 2; attempt++) {
+                const prompt = buildDirectorPrompt(generatedBook, { childGender }) +
+                  (feedback ? `\n\nYOUR PREVIOUS ANSWER FAILED THESE CHECKS. Fix exactly these and return the whole JSON again:\n${feedback}` : "");
+                const data = await callWriterJson(WRITER_MODEL, prompt, `STEP 2c art director attempt ${attempt}`, bookId);
+                direction = parseDirection(data);
+                dm = measureDirection(generatedBook, direction);
+                if (dm.blocking) break;
+                console.warn(`generate-full [${bookId}]: STEP 2c director attempt ${attempt} failed — ${dm.failures.join(" | ")}`);
+                feedback = dm.failures.map(f => `- ${f}`).join("\n");
+              }
+              if (dm?.blocking) {
+                // protectAppearance wraps the animal's fixed look, exactly as
+                // law 4 wraps a cast member's: it IS appearance text, it is
+                // deliberate, it belongs to an invented animal and not to the
+                // child, and law 1.3's stripper must not eat it. The sentinels
+                // are removed by the filter itself at illustration time.
+                const { story: directed, restored } = applyDirection(generatedBook, direction, {
+                  compose: composeImagePrompt, protect: protectAppearance, childName,
+                });
+                generatedBook = { ...directed, direction: { ...direction, counts: dm.counts } };
+                const plan = formatDirection(generatedBook, direction, dm);
+                console.log(`\n${"=".repeat(78)}\nתוכנית הבמאי האמנותי — ספר ${bookId}\n${"=".repeat(78)}\n${plan}\n${"=".repeat(78)}\n`);
+                if (restored.length) console.warn(`generate-full [${bookId}]: STEP 2c — characters the code put back on the page because the words name them: ${restored.join(", ")}`);
+                try {
+                  const out = path.join(__dirname, "tools", "debug", `director-plan-${bookId.slice(0, 8)}-${new Date().toISOString().replace(/[:.]/g, "-")}.txt`);
+                  fs.writeFileSync(out, plan, "utf8");
+                  console.log(`generate-full [${bookId}]: director plan written to ${out}`);
+                } catch (e) {
+                  console.warn(`generate-full [${bookId}]: could not write the director plan to disk — ${e.message}`);
+                }
+              } else {
+                console.warn(`generate-full [${bookId}]: STEP 2c — the art director FAILED its gate twice and was DROPPED. The writer's own imagePrompts ship. Last failures: ${dm?.failures.join(" | ") || "none recorded"}`);
+              }
+            } catch (e) {
+              // Same posture as the gate failure: a director that throws costs
+              // the book nothing but a plainer set of pictures.
+              console.warn(`generate-full [${bookId}]: STEP 2c — the art director threw and was skipped: ${e.message}`);
+            }
           }
 
           await updateBookField(bookId, { generatedBook });
@@ -2882,6 +3228,33 @@ async function runBookGeneration(bookId, opts = {}) {
           // Scene + framing gate. Reports only — it never blocks, retries, or
           // changes a customer's book. A FAIL here is a signal to the owner that
           // the writer drifted back to one template for twelve pages.
+          // The scene plan, in full, before a single illustration is paid for —
+          // owner ruling 2026-12-07. Printed to the log AND written to the debug
+          // folder, because a plan she has to go hunting for in a log is a plan
+          // she will not read, and the whole point of it is her eye.
+          if (law4) {
+            const m = measureLaw4(generatedBook, { childAge, childName, standard: law4, singlePlaceRequested: law4SinglePlace });
+            const plan = formatPlan(generatedBook, m);
+            console.log(`\n${"=".repeat(78)}\nתוכנית הסצנות — ספר ${bookId}\n${"=".repeat(78)}\n${plan}\n${"=".repeat(78)}\n`);
+            for (const j of m.judgement) console.log(`generate-full [${bookId}]: law 4 judgement — ${j}`);
+            try {
+              const out = path.join(__dirname, "tools", "debug", `scene-plan-${bookId.slice(0, 8)}-${new Date().toISOString().replace(/[:.]/g, "-")}.txt`);
+              fs.writeFileSync(out, plan, "utf8");
+              console.log(`generate-full [${bookId}]: scene plan written to ${out}`);
+            } catch (e) {
+              // A debug write that fails must never cost a book.
+              console.warn(`generate-full [${bookId}]: could not write the scene plan to disk — ${e.message}`);
+            }
+          }
+
+          // The skeleton draw, reported next to the scene plan and never as a
+          // gate. Two of its five fields are measured in the text; the other
+          // three can only be checked against the writer's own echo, and a book
+          // must not be blocked on the model's word about itself.
+          if (variety) {
+            console.log(`generate-full [${bookId}]:\n${formatVariety(measureVariety(generatedBook, variety))}`);
+          }
+
           const promptCheck = scoreImagePrompts(generatedBook.pages);
           console.log(`generate-full [${bookId}]: GATE prompts ${promptCheck.honoured ? "PASS" : "FAIL"} — framings ${JSON.stringify(promptCheck.counts)}, worst overlap ${(promptCheck.worstOverlap * 100).toFixed(0)}%`);
           promptCheck.reasons.forEach(r => console.warn(`generate-full [${bookId}]: GATE prompts — ${r}`));
@@ -2897,6 +3270,77 @@ async function runBookGeneration(bookId, opts = {}) {
           };
           await updateBookField(bookId, { generatedBook: fallbackBook });
         }
+      } else {
+        // ── Resume run: law 4 has to be recovered, not assumed absent ───────
+        // Measured 2026-12-09, owner question: "בעמוד 9 אמא בשמלה ורודה,
+        // בשאר העמודים במכנסיים." The fixed outfit IS implemented — the
+        // mother's cast look says "a lavender cardigan, and soft gray
+        // trousers", and castLookSentence splices it into every page she
+        // stands on. It simply never ran. `law4` is assigned inside the STEP 2
+        // block, so on a re-run — where the story already exists and STEP 2 is
+        // skipped — it stayed null, and `law4 ? castLookSentence(...) : ""`
+        // produced an empty string on all twelve pages. The illustrator was
+        // handed no outfit for the mother and dressed her freely: on eleven
+        // pages it guessed trousers, on page 9 it guessed a dress.
+        //
+        // The comment on the declaration already claimed this worked
+        // ("including on a re-run where STEP 2 is skipped entirely"). It was a
+        // statement of intent the code never carried out — which is why the
+        // symptom was a quietly plainer book instead of an error.
+        //
+        // Recovered rather than re-derived from opts: the stored story is the
+        // only honest record of what the book was WRITTEN under. A declared
+        // `law4` is read straight back; books written before that field
+        // existed are recognised structurally — a cast carrying looks is
+        // something only the law 4 schema produces, and a template book's
+        // scenePlan comes back empty by construction.
+        const storedPlan = book.generatedBook?.scenePlan;
+        const hasCastLooks = Array.isArray(storedPlan?.cast) && storedPlan.cast.some(c => c?.look);
+        if (book.generatedBook?.law4) {
+          law4 = book.generatedBook.law4;
+          law4SinglePlace = book.generatedBook.law4SinglePlace === true;
+          console.log(`generate-full [${bookId}]: resume — law 4 read from the stored book (standard declared)`);
+        } else if (hasCastLooks) {
+          law4 = law4Standard(childAge, opts.law4Variant || "narrow");
+          console.log(`generate-full [${bookId}]: resume — law 4 recovered from the stored cast (${storedPlan.cast.length} entries). This book predates the stored standard, so the age standard is used.`);
+        } else {
+          console.log(`generate-full [${bookId}]: resume — no law 4 cast in the stored book; secondary-character looks will not be spliced.`);
+        }
+      }
+
+      // The stop, placed here and not inside the ladder — see `law3Blocked`.
+      // The text and its record are already saved, so the failing story can be
+      // read; what does not happen is a single illustration call. The outer
+      // catch turns this into generationStatus=failed plus the owner alert.
+      if (law3Blocked) {
+        throw new Error(`law 3 BLOCKING failure after the full ladder (extra editor round + pre-edit fallback) — ${law3Blocked}`);
+      }
+
+      // ── The plans gate ─────────────────────────────────────────────────────
+      // Owner ruling 2026-12-09: "קודם תוכנית הסצנות ותוכנית הבמאי לעיניי,
+      // לפני איורים." Placed HERE and nowhere else, because this is the one
+      // line where everything she asked to see already exists and nothing has
+      // been paid for yet: the story is written and saved, the law 3 ladder has
+      // run and its stop is behind us, the art director has redesigned the
+      // twelve instructions, and both plans have been printed and written to
+      // tools/debug/. The next statement spends money.
+      //
+      // Not to be confused with `dumpPromptsOnly`, which stops BEFORE the
+      // writing call and therefore has no story, no scene plan and no director
+      // plan to show. That flag answers "what prompt do we send"; this one
+      // answers "what book did we get, and is it worth illustrating".
+      //
+      // It stops loudly. A request that quietly produces no illustrations is
+      // the failure mode this codebase exists to prevent, so the stop writes
+      // generationStatus=stopped_before_images — a value no other path writes —
+      // and the stage says so too. Resuming is the ordinary resume run: the
+      // story is in the database, the page slots are empty, so POSTing
+      // generate-full again without the flag illustrates exactly this plan.
+      if (opts.stopBeforeImages) {
+        console.log(`generate-full [${bookId}]: STOPPED BEFORE IMAGES by request ${elapsed()}. The story, the scene plan and the director plan are saved; no illustration was generated and nothing was charged. Re-POST generate-full without stopBeforeImages to illustrate this exact plan.`);
+        setGenStage(bookId, "stopped_before_images");
+        await updateBookField(bookId, { generationStatus: "stopped_before_images" });
+        return;
       }
 
       // ── STEP 3+4a: Cover + first 2 page images IN PARALLEL ──────────────────
@@ -3033,7 +3477,20 @@ async function runBookGeneration(bookId, opts = {}) {
 
       // ── Page generator — images.edit from the reference photo, only route ──
       async function generateAnyPage(pageIndex) {
-        const scene    = stripBannedNames(sanitizeImagePrompt(pages[pageIndex]?.imagePrompt || "", `page-${pageIndex}`));
+        // Law 4: the fixed look of every secondary character standing on this
+        // page, written ONCE in the cast list and pasted in here by code — not
+        // re-described by the writing model, which is what makes the same
+        // character the same character on page 2 and on page 11.
+        //
+        // Spliced in BEFORE the law 1.3 filter runs, wrapped in protection
+        // sentinels. That order is deliberate: the filter still gets to strip an
+        // appearance leak the writer put in the scene text, and it structurally
+        // cannot touch the look this engine owns. The sentinels are removed by
+        // the filter itself, so nothing reaches the illustrator.
+        const castLook = law4 ? castLookSentence(bookBeforeImgs.generatedBook, pageIndex, protectAppearance, childName) : "";
+        const sceneRaw = pages[pageIndex]?.imagePrompt || "";
+        const scene    = stripBannedNames(sanitizeImagePrompt(
+          castLook ? `${sceneRaw} ${castLook}` : sceneRaw, `page-${pageIndex}`));
         const pageText = pages[pageIndex]?.text || "";
         console.log(`generate-full [${bookId}]: page-${pageIndex} scene: ${scene}`);
 
@@ -3179,14 +3636,21 @@ async function runBookGeneration(bookId, opts = {}) {
 
       console.log(`generate-full [${bookId}]: STEP 3+4a done — cover + priority images saved ${elapsed()}`);
 
-      // שלב 4ב: שאר התמונות (3-16) בbatches של 3
-      // שלב 4ב: שאר התמונות — 5 במקביל, כל תמונה נשמרת מיד כשמוכנה
+      // שלב 4ב: שאר התמונות — במקביל, כל תמונה נשמרת מיד כשמוכנה
       const remaining = [];
       for (let i = 2; i < pages.length; i++) {
         if (!fullImages[i]) remaining.push(i);
       }
 
-      const BATCH_SIZE = 5;
+      // 6 instead of 5 — owner request 2026-12-07. Stated honestly: with 12
+      // pages, 10 illustrations remain here, so this is 6+4 where it used to be
+      // 5+5 — still two waves, so the saving is only the difference between the
+      // slowest image of a wave of 4 and of a wave of 5. It is not a halving.
+      // The reason to raise it at all is that it costs nothing and the 429 wait
+      // added in generatePageImageV2 now absorbs the extra concurrency instead
+      // of failing a page. Raising it further should wait until a 429 has
+      // actually been observed and the wait seen to work.
+      const BATCH_SIZE = 6;
       for (let batchStart = 0; batchStart < remaining.length; batchStart += BATCH_SIZE) {
         const batch = remaining.slice(batchStart, batchStart + BATCH_SIZE);
 
@@ -3301,7 +3765,12 @@ async function runBookGeneration(bookId, opts = {}) {
           failedPages: [],
           generationFailedAt: new Date().toISOString(),
         });
-        await alertOwnerBookFailed(bookId, book?.childName, [], `generation threw: ${err.message}`);
+        // `book` does not exist in this scope. `book?.childName` reads like it
+        // is guarded, but optional chaining does not protect an UNDECLARED
+        // identifier — it threw ReferenceError and the owner alert never fired.
+        // Proved on book 5906df1a: "could not even record the failure: book is
+        // not defined", on the one path whose whole job is to be loud.
+        await alertOwnerBookFailed(bookId, sofar?.childName, [], `generation threw: ${err.message}`);
       } catch (statusErr) {
         console.error(`generate-full [${bookId}]: could not even record the failure: ${statusErr.message}`);
       }
@@ -3326,6 +3795,21 @@ app.post("/api/books/:bookId/generate-full", async (req, res) => {
     // this codebase is supposed to make loud. So it stays off unless a local
     // run deliberately turns it on.
     dumpPromptsOnly: process.env.ALLOW_PROMPT_DUMP === "true" && req.body?.dumpPromptsOnly === true,
+    // Law 4, ages 2-4: the standard is NOT settled. The arm is therefore chosen
+    // explicitly per run — "narrow" = 3 places / up to 4 consecutive pages,
+    // "wide" = 4 places / up to 3 — and never guessed from the age. Ignored
+    // from age 5, where law4Standard returns the approved standard regardless.
+    law4Variant: req.body?.law4Variant === "wide" ? "wide" : "narrow",
+    // "The customer's request beats the standard" — but only when she actually
+    // made it. This is an explicit flag, never inferred from the story idea:
+    // shouldWarnAboutSinglePlace() only warns into the log. When it is set the
+    // places standard is off and the scene plan says so in writing.
+    singlePlaceRequested: req.body?.singlePlaceRequested === true,
+    // The plans gate. Same posture as dumpPromptsOnly and for the same reason:
+    // it cannot cost money or corrupt a book, but it CAN refuse to finish one,
+    // so it needs both a deliberate env var and an explicit request field. No
+    // customer page sends either.
+    stopBeforeImages: process.env.ALLOW_PLAN_STOP === "true" && req.body?.stopBeforeImages === true,
   });
 });
 
