@@ -45,7 +45,7 @@ import { stripAppearanceWords, findTruncation, protectAppearance } from "./law1.
 import {
   law3Rules, law3SampleBlock, buildEditorPrompt, buildFixWordsPrompt,
   measure as measureLaw3, law3Failures, formatMeasurement,
-  measureAgeLanguage, findSoundWords, diffWords, mergeEditedText,
+  measureAgeLanguage, findSoundWords, diffWords, mergeEditedPages,
   mergeRepairedPages, pageIndexes,
 } from "./law3.js";
 
@@ -3021,13 +3021,13 @@ async function runBookGeneration(bookId, opts = {}) {
           //
           // Why it is safe, stated as a dependency and not as a hope: the whole
           // editing stage below can change exactly three fields, because
-          // mergeEditedText() in law3.js consumes exactly three —
+          // mergeEditedPages() in law3.js consumes exactly three —
           // `title`, `subtitle` and `pages[i].text`. The cover prompt reads
-          // neither of those. It reads `coverMoment` and `outfit`, which every
-          // prompt in the stage is told in so many words not to touch ("אל
-          // תיגעי ב-imagePrompt, ב-outfit, ב-hands וב-coverMoment") and which
-          // mergeEditedText discards even when the model disobeys. And the
-          // cover carries no text of its own — the title is typeset over the
+          // neither of those. It reads `coverMoment` and `outfit`, which since
+          // 2026-12-10 are not even SENT to the editor or to the repair round —
+          // a field the model never sees is one it cannot echo wrong, which is
+          // a stronger guarantee than the old "we discard what it returns".
+          // And the cover carries no text of its own — the title is typeset over the
           // image by the viewer and the print module, never drawn into it — so
           // a word changed on page 4 cannot invalidate it.
           //
@@ -3091,13 +3091,19 @@ async function runBookGeneration(bookId, opts = {}) {
                 EDITOR_MODEL,
                 buildEditorPrompt({ story: generatedBook, childName, childAge, childGender, bookLanguage }),
                 "editor", bookId);
-              if (Array.isArray(edited.pages) && edited.pages.length === generatedBook.pages.length) {
-                generatedBook = mergeEditedText(generatedBook, edited);
-                const d = diffWords(preEdit, generatedBook, childAge);
-                console.log(`generate-full [${bookId}]: STEP 2b editor — ${d.removed.length} word(s) gone, ${d.added.length} new; hard words ${d.hardBefore.length} → ${d.hardAfter.length}`);
-              } else {
-                console.warn(`generate-full [${bookId}]: ⚠️ STEP 2b editor returned ${edited?.pages?.length ?? 0} pages, expected ${generatedBook.pages.length} — keeping the unedited story`);
+              // The editor now returns only the pages it changed (owner ruling
+              // 2026-12-10), so "12 pages back" is no longer the test of a good
+              // reply — zero pages back is a legitimate and WELCOME answer: it
+              // means the story needed nothing. What is measured instead is how
+              // FEW pages it touched, because the minimal-change instruction is
+              // only a claim until the count is printed.
+              const em = mergeEditedPages(generatedBook, edited);
+              if (em.refused.length) {
+                console.warn(`generate-full [${bookId}]: ⚠️ STEP 2b editor — ${em.refused.length} returned page(s) REFUSED and not merged: ${em.refused.join(" | ")}`);
               }
+              generatedBook = em.story;
+              const d = diffWords(preEdit, generatedBook, childAge);
+              console.log(`generate-full [${bookId}]: STEP 2b editor — ${em.applied.length}/${preEdit.pages.length} page(s) changed${em.applied.length ? ` [${em.applied.join(", ")}]` : ""}${em.titleChanged ? ", title changed" : ""}${em.subtitleChanged ? ", subtitle changed" : ""}; ${d.removed.length} word(s) gone, ${d.added.length} new; hard words ${d.hardBefore.length} → ${d.hardAfter.length}`);
 
               // Up to 2 rounds, and SKIPPED ENTIRELY when there is nothing to
               // fix — owner ruling 2026-12-03, for the time it saves. "Nothing
@@ -3213,15 +3219,20 @@ async function runBookGeneration(bookId, opts = {}) {
                   EDITOR_MODEL,
                   buildEditorPrompt({ story: generatedBook, childName, childAge, childGender, bookLanguage }),
                   "editor2", bookId);
-                if (Array.isArray(again.pages) && again.pages.length === generatedBook.pages.length) {
-                  const retry = mergeEditedText(generatedBook, again);
-                  const retryLaw3 = measureLaw3(retry, childName, childGender, childAge);
-                  console.log(`generate-full [${bookId}]: law 3 after the extra round — ${verdictOf(retryLaw3)}`);
-                  if (retryLaw3.blocking) {
-                    generatedBook = retry; finalLaw3 = retryLaw3; ladder = "extra editor round";
-                  }
+                const rm = mergeEditedPages(generatedBook, again);
+                if (rm.refused.length) {
+                  console.warn(`generate-full [${bookId}]: ⚠️ law 3 ladder rung 1 — ${rm.refused.length} returned page(s) REFUSED: ${rm.refused.join(" | ")}`);
+                }
+                if (!rm.applied.length && !rm.titleChanged && !rm.subtitleChanged) {
+                  // A rung that changed nothing cannot have fixed anything. Said
+                  // out loud rather than re-measured for form's sake.
+                  console.warn(`generate-full [${bookId}]: ⚠️ law 3 ladder rung 1 changed NOTHING — the extra round is discarded`);
                 } else {
-                  console.warn(`generate-full [${bookId}]: ⚠️ law 3 ladder rung 1 returned ${again?.pages?.length ?? 0} pages — discarded`);
+                  const retryLaw3 = measureLaw3(rm.story, childName, childGender, childAge);
+                  console.log(`generate-full [${bookId}]: law 3 after the extra round — ${rm.applied.length} page(s) changed${rm.applied.length ? ` [${rm.applied.join(", ")}]` : ""} — ${verdictOf(retryLaw3)}`);
+                  if (retryLaw3.blocking) {
+                    generatedBook = rm.story; finalLaw3 = retryLaw3; ladder = "extra editor round";
+                  }
                 }
               }
 
@@ -3257,7 +3268,7 @@ async function runBookGeneration(bookId, opts = {}) {
               console.log(formatMeasurement(finalLaw3, `book ${bookId}`));
 
               // Law 4 re-measured after the editor, and reported rather than
-              // enforced. The editor only rewrites prose, and mergeEditedText
+              // enforced. The editor only rewrites prose, and mergeEditedPages
               // spreads the original page, so every structural field law 4
               // counts survives untouched — but it CAN rename a character
               // inside the text, and then the "named in the words, missing from
@@ -3777,7 +3788,7 @@ async function runBookGeneration(bookId, opts = {}) {
           // editor, the law 3 ladder and the art director have all had the
           // story, must be the same string. They are built from `coverMoment`
           // and `outfit`, and nothing in those three stages writes either —
-          // mergeEditedText() merges only title/subtitle/text, and
+          // mergeEditedPages() merges only title/subtitle/text, and
           // applyDirection() returns `{ ...story, pages }`. If they ever
           // differ, the premise is broken, not the cover: the early image is
           // thrown away and the cover is redrawn from the current prompt. A

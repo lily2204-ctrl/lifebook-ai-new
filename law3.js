@@ -1036,12 +1036,55 @@ ${law3Rules(childAge, childGender, bookLanguage, childName)}
 
 שני סעיפים חדשים **אינם בתחומך** ולכן אל תיגעי בהם, גם אם הם לא מתקיימים: סעיף 18 (הצגת דמות חדשה) וסעיף 19 (מבוגר פעיל) — שניהם דורשים שינוי במה שקורה בסצנה, וזה בדיוק הדבר שאסור לך לשנות. הם נבדקים אצל הכותב, לא אצלך. אם נראה לך שמשהו שם חסר — החזירי את הטקסט כפי שהוא.
 
-אל תיגעי ב-imagePrompt, ב-outfit, ב-hands וב-coverMoment — הם באנגלית ואינם בתחום שלך. החזירי אותם כפי שהם, מילה במילה.
+**שינוי מינימלי — הנחייה מחייבת.** את מתקנת ומשפרת מעט, לא כותבת מחדש.
+- עמוד שאין בו בעיה — אל תיגעי בו בכלל. עמוד שלא השתנה טוב מעמוד ששוכתב.
+- אל תחליפי את שם ${childName} בכינוי ("היא", "הוא"). עמוד שנפתח בשם — נשאר פותח בשם, וגם לא בעקיפין ("כשהגיעה למטבח, היא פתחה"). עמוד שהשם מופיע בו — השם נשאר בו.
+- אל תמחקי דיאלוג, ואל תחליפי תיאור ציורי בתיאור חיוור. "לווייתן כחול כיסה את כל הקיר" לא הופך ל"היה מצויר על הקיר".
+- מצאת בעיה בעמוד — תקני אותה ואת מה שהיא גוררת, ולא יותר. ניסוח שכבר תקין לא צריך שיפור.
 
-הסיפור:
-${JSON.stringify(story, null, 1)}
+עמודי הסיפור:
+${(story?.pages || []).map((p, i) => `  עמוד ${i}: "${String(p.text || '').trim()}"`).join('\n')}
+  כותרת: "${story?.title || ''}"
+  כותרת משנה: "${story?.subtitle || ''}"
 
-החזירי את אותו JSON בדיוק, באותו מבנה, עם טקסט הסיפור מתוקן ובאותה שפה שקיבלת.`;
+החזירי JSON ובו **רק מה ששינית**, בדיוק במבנה הזה:
+{"title":"<רק אם שינית>","subtitle":"<רק אם שינית>","pages":[{"i":<מספר העמוד>,"text":"<הטקסט המלא של העמוד אחרי התיקון>"}]}
+עמוד שלא שינית בו אף מילה — אל תחזירי אותו כלל. לא שינית כותרת — אל תחזירי אותה. בלי שום שדה נוסף, ובאותה שפה שקיבלת.`;
+}
+
+// Applies an editor's reply that contains ONLY what it changed.
+//
+// Owner ruling 2026-12-10, after the controlled experiment in
+// tools/debug/editor-arms.mjs: same book, same rules text, one variable — the
+// payload and the return shape. Arm B (this one) ran in 49s against 153s,
+// on 3,630 input tokens against 12,138 and 2,492 output against 9,950, and
+// changed the text less: 20 words out / 16 in, against 31 / 34.
+//
+// The merge rides on mergeRepairedPages, which is already proved in both
+// directions (tools/debug/repair-narrow.mjs) — every page is "asked about"
+// here, because the editor may legitimately touch any of them. Everything the
+// editor is no longer sent — imagePrompt, outfit, hands, coverMoment — is
+// therefore structurally impossible for it to change, which is a stronger
+// guarantee than mergeEditedText's "read those from the original": there is
+// nothing to read from. Supreme law 1 lives in those four fields.
+function mergeEditedPages(story, edited) {
+  const all = (story?.pages || []).map((_, i) => i);
+  const m   = mergeRepairedPages(story, edited, all);
+  // A blank title means "not returned", i.e. "not changed" — never "make it
+  // blank". Both are printed on the cover.
+  const pick = (next, prev) => {
+    const s = typeof next === 'string' ? next.trim() : '';
+    return s ? next : prev;
+  };
+  const title    = pick(edited?.title,    story?.title);
+  const subtitle = pick(edited?.subtitle, story?.subtitle);
+  return {
+    story: { ...m.story, title, subtitle },
+    applied: m.applied,
+    refused: m.refused,
+    titleChanged: title !== story?.title,
+    subtitleChanged: subtitle !== story?.subtitle,
+  };
 }
 
 // Owner ruling 2026-12-03: hard words BLOCK — but a blocked book is not
@@ -1180,7 +1223,7 @@ function mergeRepairedPages(story, repaired, askedIndexes) {
 
 export {
   // measurement
-  measure, law3Failures, mergeEditedText, mergeRepairedPages, pageIndexes, formatMeasurement, measureAgeLanguage, measureTitle, measureGender,
+  measure, law3Failures, mergeEditedText, mergeEditedPages, mergeRepairedPages, pageIndexes, formatMeasurement, measureAgeLanguage, measureTitle, measureGender,
   measureFraming, measureRepetition, findEmotionLabels, findNarratorCalls,
   findPresentTense, findAmbiguousTense, findSoundWords, worstSceneOverlap,
   measurePronounClarity, measureNamedChild,
