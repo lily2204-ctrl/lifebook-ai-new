@@ -24,7 +24,7 @@ import {
   MAX_SAME_OBJECT, MAX_SAME_STAGING, MAX_SAME_POSE,
   MAX_CONSECUTIVE_PLACE,
 } from "../../director.js";
-import { MAX_SAME_DEED } from "../../law4.js";
+import { MAX_SAME_DEED, COVER_ANGLES } from "../../law4.js";
 
 let fails = 0;
 const ok = (c, msg) => { console.log(`  ${c ? "✓" : "✗"} ${msg}`); if (!c) fails++; };
@@ -45,9 +45,17 @@ const BASE_PLACES = Array.from({ length: 12 }, (_, i) => PLACES[Math.floor(i / 2
 const DEED = ["discovering", "running", "showing", "hiding", "startled", "laughing",
               "making", "drawing", "waiting", "searching", "climbing", "giving"];
 
+// The cover's angle. Taken from law 4's COVER list rather than from the
+// director's sixteen, because a cover angle law 4 would have rejected makes this
+// whole fixture a book that never reaches the director — and then the cover
+// checks below are proving a gate on a book that cannot exist. The subset
+// relationship itself is proved in law4-cover-gate.mjs; asserted here as well,
+// in section 11, so the fixture cannot drift silently.
+const COVER_ANGLE = Object.keys(COVER_ANGLES).at(-1);
+
 const story = {
   coverFromPage: 4,
-  coverAngle: A[15],
+  coverAngle: COVER_ANGLE,
   // The older gates measure against the scene plan, so the fixture has to carry
   // one. Without it the baseline fails on dangling characters and missing
   // Hebrew place names, and every "stays quiet" test below becomes a lie.
@@ -266,6 +274,10 @@ ok(!hit(plan(), /הרגע של הכריכה/), "זווית שונה מהכריכ
 // the story there is nothing to compare and the gate must not invent a failure.
 ok(!hit(plan((d, s) => { s.coverAngle = ""; d.pages[4].angle = A[4]; }), /הרגע של הכריכה/),
   "בלי coverAngle השער שותק במקום לנחש");
+// The page must still have somewhere to go. The cover takes one of the sixteen
+// and the twelve pages must all differ, so this is the arithmetic that makes the
+// rule satisfiable rather than a trap: twelve pages out of fifteen remaining.
+ok(A.length - 1 >= 12, `ואחרי שזווית הכריכה נפסלת נשארות ${A.length - 1} זוויות ל-12 עמודים — הכלל בר-קיום`);
 console.log("");
 
 console.log("── 9. האור ממליץ ואינו חוסם — ההוראה המפורשת של הבעלים ──");
@@ -292,6 +304,11 @@ ok(Object.keys(DEEDS).length >= 20, `${Object.keys(DEEDS).length} פעולות �
 ok(Object.keys(STAGINGS).length >= 12, `${Object.keys(STAGINGS).length} העמדות`);
 ok(Object.keys(POSES).length >= 10, `${Object.keys(POSES).length} תנוחות`);
 ok(COVER_STAGING in STAGINGS, "העמדת הכריכה היא ערך חוקי ברשימה הסגורה");
+// The fixture's own cover angle has to be one law 4 would pass. Otherwise
+// section 8 above is proving the cover gate on a book that would never have
+// reached the director in the first place.
+ok(COVER_ANGLE in COVER_ANGLES && COVER_ANGLE in ANGLES,
+  `זווית הכריכה של ספר הבסיס חוקית בשתי הרשימות: "${COVER_ANGLE}"`);
 // A list too small for its own cap would make the cap unsatisfiable and every
 // book would fail. 12 pages / cap 3 needs at least 4 actions, and so on.
 ok(Object.keys(DEEDS).length >= Math.ceil(12 / MAX_SAME_DEED), "רשימת הפעולות גדולה דיה כדי שהתקרה תהיה בת-קיום");

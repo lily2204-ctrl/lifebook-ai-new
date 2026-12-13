@@ -16,52 +16,16 @@
 // The baseline is asserted clean first. If it ever stops being clean, every
 // "fires" test below is passing on the baseline's own failure instead of on the
 // thing it claims to test.
-import { measureLaw4, parsePagePlan, DEEDS, MAX_SAME_DEED, SITUATIONS, formatPlan } from "../../law4.js";
+import { measureLaw4, parsePagePlan, DEEDS, MAX_SAME_DEED, formatPlan } from "../../law4.js";
+// The clean book and its ingredients. Shared with the other law-4 gate tests —
+// see the header of _fixture-law4-book.mjs for why there is only one copy.
+import { DEED, buildBook } from "./_fixture-law4-book.mjs";
 
 let fails = 0;
 const ok = (c, msg) => { console.log(`  ${c ? "✓" : "✗"} ${msg}`); if (!c) fails++; };
 
-const PLACES = ["kitchen", "garden", "street", "classroom"];
-const SIT = Object.keys(SITUATIONS);
-const DEED = ["discovering", "running", "showing", "hiding", "startled", "laughing",
-              "making", "drawing", "waiting", "searching", "climbing", "giving"];
-
-// A book that breaks nothing in law 4 — four places, no run over three, a
-// counted cast of two with one met in the story, four situations, a wow page, a
-// humour page, a warmth page, a declared plot, and twelve distinct deeds.
-const base = () => ({
-  scenePlan: {
-    places: PLACES.map(p => ({ id: p, name: p, look: `what ${p} looks like` })),
-    cast: [
-      { id: "mum", nameInStory: "Mum", look: "a tall woman in a grey cardigan", role: "helps" },
-      { id: "ron", nameInStory: "Ron", look: "an older boy in a striped jumper", role: "gets in the way", metInStory: true },
-    ],
-    plot: { goal: "g", obstacle: "o", twist: "t", ending: "e" },
-  },
-  pages: Array.from({ length: 12 }, (_, i) => ({
-    // Places change every three pages: longest run is 3, the cap exactly.
-    place: PLACES[Math.floor(i / 3)],
-    sceneChange: `something different on page ${i}`,
-    situation: SIT[i % SIT.length],
-    deed: DEED[i],
-    // Mum on even pages, Ron on odd. Both must be NAMED in the text of the page
-    // they are declared on, or the prose check fires.
-    characters: i % 2 ? ["ron"] : ["mum"],
-    text: i % 2 ? `Ron said something on page ${i}.` : `Mum said something on page ${i}.`,
-    wow: i === 2,
-    humour: i === 5,
-    warmth: i === 9,
-    imagePrompt: i === 2 ? "Wide establishing shot, the valley opens below." : "Medium shot, something happens.",
-  })),
-});
-
-// Mutate, then measure through parsePagePlan — the same door the engine uses, so
-// the lower-casing and the trimming are exercised and not bypassed. Returns the
-// story alongside the measurement, because formatPlan needs both.
-const build = (mutate = () => {}) => {
-  const story = base();
-  mutate(story);
-  story.pages = story.pages.map(p => ({ ...p, ...parsePagePlan(p) }));
+const build = (mutate) => {
+  const story = buildBook(mutate);
   return { story, m: measureLaw4(story, { childAge: 5, childName: "Maya" }) };
 };
 const measure = (mutate) => build(mutate).m;

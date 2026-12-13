@@ -139,6 +139,60 @@ export const SECOND_CAST_BY_PAGE = 5;
 
 const WOW_FRAMING = "wide establishing shot";
 
+// ── the cover, and the page it was taken from — owner item 3, 2026-12-13 ────
+// "The same moment is allowed, but in a COVER composition — a different angle
+// and distance from the page, the figures facing the reader, room for the
+// title. And the page of that same moment gets a clearly different angle."
+//
+// Why the cover's composition is declared HERE, by the writer, and not by the
+// art director: the cover is drawn EARLY, in parallel with the text editing and
+// before the director stage exists (server.js, "the cover starts HERE"). The
+// director cannot compose a picture that is already being drawn. So the writer
+// declares the cover's camera, and the director is handed it and forbidden to
+// repeat it on the page the moment came from.
+//
+// Two of ours caused the duplicate in 58ed6731 — the cover and page 8 were the
+// same drawing — and both are fixed on this side:
+//   · the writer was told to write coverMoment "exactly like an imagePrompt —
+//     action, place, props, other characters, CAMERA FRAMING". So it handed back
+//     the page, framing included. The camera is now a separate declared field
+//     and the writer is told to keep it out of the prose.
+//   · nothing asked for a cover COMPOSITION at all. Now three things are asked
+//     for, and the first of them is counted.
+//
+// The angles are a SUBSET of the director's sixteen, not a new list, because the
+// director's gate compares the page's angle against this string — two lists that
+// drift apart make that comparison vacuous while still looking like a gate. The
+// subset is asserted key-by-key AND label-by-label in
+// tools/debug/law4-cover-gate.mjs, so renaming an angle in director.js breaks a
+// test instead of silently unhooking the cover check. The list is duplicated
+// rather than imported on purpose: director.js already imports DEEDS from this
+// file, and a cycle between the two core files is a worse price than a proved
+// duplication.
+//
+// Nine of the sixteen are left out, and the reason is the same for all of them:
+// a cover is picked up off a shelf by the face on the front. An angle that puts
+// the hero behind a second figure, small in a large world, sharp behind a
+// foreground detail, or turned away cannot do that — and the reflection angle is
+// excluded twice over, because the cover prompt forbids the hero appearing more
+// than once in the frame.
+export const COVER_ANGLES = {
+  "from high above, looking down at the hero":
+    "מלמעלה, מביט מטה על הילד",
+  "from down at ground level, the camera resting on the floor":
+    "מגובה הרצפה",
+  "from below, looking up at the hero":
+    "מלמטה כלפי מעלה",
+  "from one side, the hero in three-quarter profile":
+    "מהצד, שלושת־רבעי פרופיל",
+  "on a tilted diagonal":
+    "באלכסון",
+  "from up among the branches or the high corner of the room, looking down at an angle":
+    "מלמעלה באלכסון — מהענפים או מפינת החדר",
+  "from the far end of a path, a corridor or a row, the hero coming toward the camera":
+    "מקצה השביל או המסדרון, הילד מתקדם אל המצלמה",
+};
+
 // ── the prompt block ────────────────────────────────────────────────────────
 // Appended to the wizard writer prompt. Templates are excluded by owner ruling:
 // a template has its own bible, its own cast and its own places, and law 4 would
@@ -248,6 +302,46 @@ export function parsePagePlan(p) {
     humour:  p?.humour === true,
     warmth:  p?.warmth === true,
   };
+}
+
+// The cover's two declared fields. Separate from parseScenePlan because they sit
+// at the top level of the story next to coverMoment, not inside the scene plan.
+//
+// coverFromPage is read strictly rather than through Number(), because Number("")
+// and Number(null) are both 0 — a legal page index. A missing declaration would
+// have become "the cover is page 0", silently and wrongly, on every book that
+// omitted the field. Only a real number or a run of digits is accepted; anything
+// else is null, and null is what the measurement reports.
+export function parseCoverPlan(data) {
+  const raw = data?.coverFromPage;
+  const n = typeof raw === "number" ? raw
+    : /^\d+$/.test(String(raw ?? "").trim()) ? Number(String(raw).trim())
+    : NaN;
+  return {
+    coverFromPage: Number.isInteger(n) ? n : null,
+    // Lower-cased for the same reason as the deed: it is matched against a closed
+    // list, and it is also compared against the director's angle for the page —
+    // "On A Tilted Diagonal" must not read as a second angle.
+    coverAngle: String(data?.coverAngle ?? "").trim().toLowerCase(),
+  };
+}
+
+// The cover's composition, as the sentence that actually reaches the illustrator.
+// Same pattern as castLookSentence below: the declaration and the sentence that
+// carries it live together, so a field cannot be declared, counted, printed on
+// the plan and then never make it into the picture. server.js splices this into
+// the cover prompt; tools/debug/law4-cover-gate.mjs asserts what it contains.
+//
+// Empty when no legal angle was declared, deliberately: the alternative is
+// inventing a camera the writer did not choose, and then the director's "page N
+// may not reuse the cover's angle" check is comparing against a guess.
+export function coverCompositionSentence(story) {
+  const ang = String(story?.coverAngle || "").trim().toLowerCase();
+  if (!(ang in COVER_ANGLES)) return "";
+  // "everyone facing the reader" is worded exactly as the director's reserved
+  // cover staging, which is forbidden on every page of the book. The two must
+  // say the same thing in the same words — asserted in the test.
+  return `The camera is ${ang}. This is the cover, so everyone facing the reader: the hero, and anyone else in the frame, look out of the picture at the child holding the book. Keep the upper third of the frame calm and uncluttered, with no head and nothing important in it, so a title can be set over it afterwards.`;
 }
 
 // ── the cast look, spliced in by code ───────────────────────────────────────
@@ -466,6 +560,33 @@ export function measureLaw4(story, { childAge, childName = "", standard, singleP
     }
   }
 
+  // 6c. the cover's own declarations — owner item 3. Three counts, and they are
+  // all three "was it declared, and is it in the list": whether the cover is
+  // BEAUTIFUL is the owner's eye on the sheet, and whether the page reads as a
+  // different picture of the same moment is counted later, in the director.
+  //
+  // It blocks here rather than in the director for one reason that is a fact
+  // about the order things happen in: the cover is drawn right after this gate
+  // passes, and the director runs after that. A cover with no declared camera
+  // caught in the director is a cover that was already paid for.
+  //
+  // On a RESUME run of a book written before 2026-12-13 these three will report
+  // as missing, because they were. Deliberately not special-cased: the only two
+  // call sites a resume reaches are report-only, no cover is redrawn there, and
+  // the line is true. A "skip the cover checks if the book looks old" branch
+  // would be a shim that silences a real statement about a real book.
+  if (!String(story?.coverMoment || "").trim()) {
+    failures.push(`לא הוכרז רגע כריכה (coverMoment)`);
+  }
+  const coverFrom = story?.coverFromPage;
+  if (!Number.isInteger(coverFrom) || coverFrom < 0 || coverFrom >= pages.length) {
+    failures.push(`הכריכה לא הצביעה על עמוד: coverFromPage=${coverFrom === null || coverFrom === undefined ? "חסר" : coverFrom} (נדרש מספר שלם 0–${Math.max(pages.length - 1, 0)})`);
+  }
+  const coverAngle = String(story?.coverAngle || "").trim().toLowerCase();
+  if (!(coverAngle in COVER_ANGLES)) {
+    failures.push(`זווית הכריכה אינה מהרשימה הסגורה: ${coverAngle ? `"${coverAngle}"` : "חסרה"} (${Object.keys(COVER_ANGLES).length} זוויות מותרות לכריכה)`);
+  }
+
   // 7. the wow page. Both halves are counts: the flag, and the framing the flag
   // claims. "Breathtaking" is not measurable and is not measured — what is
   // measured is that exactly one page was nominated and that it is a wide shot.
@@ -524,6 +645,10 @@ export function measureLaw4(story, { childAge, childName = "", standard, singleP
       // and this makes the distribution readable even on a book that passed.
       deeds: Object.fromEntries([...deedPages].map(([d, on]) => [d, on])),
       worstDeed: [...deedPages].reduce((a, b) => (b[1].length > a[1].length ? b : a), ["", []])[1].length,
+      // The cover's declarations, carried so a report or a sheet can show what
+      // the cover was composed as without re-reading the story.
+      coverFromPage: Number.isInteger(coverFrom) ? coverFrom : null,
+      coverAngle: coverAngle in COVER_ANGLES ? coverAngle : "",
       wowPages: wow.length,
     },
   };
@@ -594,9 +719,24 @@ export function formatPlan(story, measurement) {
     }
     L.push("");
   }
+  // The cover, printed with the page it re-uses — because the duplicate that
+  // started this work (cover ↔ page 8 of 58ed6731) was a PAIR, and a plan that
+  // shows the cover alone cannot show a pair. The composition sentence is
+  // printed verbatim: it is the string the illustrator is actually sent, not a
+  // description of it.
+  const cFrom = story?.coverFromPage;
+  const cAng = String(story?.coverAngle || "").trim().toLowerCase();
+  L.push(`הכריכה — אותו רגע, קומפוזיציה אחרת:`);
+  L.push(`  הרגע:  ${story?.coverMoment || "— חסר"}`);
+  L.push(`  העמוד: ${Number.isInteger(cFrom) ? `עמ' ${cFrom}` : "— לא הוכרז"}`);
+  L.push(`  זווית: ${COVER_ANGLES[cAng] || (cAng ? `${cAng} ← לא ברשימת זוויות הכריכה` : "— חסרה")}`);
+  const cSent = coverCompositionSentence(story);
+  L.push(`  מה נשלח לאיור: ${cSent || "— כלום, אין זווית חוקית"}`);
+  L.push("");
   L.push(`העמודים:`);
   for (const [i, p] of pages.entries()) {
-    const flags = [p.wow && "וואו", p.humour && "הומור", p.warmth && "חום"].filter(Boolean).join("+");
+    const flags = [p.wow && "וואו", p.humour && "הומור", p.warmth && "חום",
+                   Number.isInteger(cFrom) && i === cFrom && "הרגע של הכריכה"].filter(Boolean).join("+");
     L.push(`  עמ' ${String(i).padStart(2)} | ${placeName(p.place).padEnd(18)} | ${
       (SITUATIONS[String(p.situation || "").toLowerCase()] || p.situation || "—").padEnd(12)} | ${
       (DEEDS[String(p.deed || "").toLowerCase()] || p.deed || "—").padEnd(14)} | ${
@@ -606,7 +746,7 @@ export function formatPlan(story, measurement) {
   if (measurement) {
     L.push("");
     L.push(measurement.blocking
-      ? `שער חוק 4: עובר — ${measurement.counts.places} מקומות, רצף ${measurement.counts.worstRun}, ${measurement.counts.cast} דמויות נספרות (מהן ${measurement.counts.met} שנפגשות בסיפור) + ${measurement.counts.companions} מלווים, ${measurement.counts.situations} סוגי סיטואציה, ${Object.keys(measurement.counts.deeds || {}).length} פעולות מרכזיות שונות (הגדולה: ${measurement.counts.worstDeed})`
+      ? `שער חוק 4: עובר — ${measurement.counts.places} מקומות, רצף ${measurement.counts.worstRun}, ${measurement.counts.cast} דמויות נספרות (מהן ${measurement.counts.met} שנפגשות בסיפור) + ${measurement.counts.companions} מלווים, ${measurement.counts.situations} סוגי סיטואציה, ${Object.keys(measurement.counts.deeds || {}).length} פעולות מרכזיות שונות (הגדולה: ${measurement.counts.worstDeed}), כריכה מעמ' ${measurement.counts.coverFromPage}`
       : `שער חוק 4: נכשל — ${measurement.failures.length} כשלים:`);
     for (const f of measurement.failures) L.push(`  ✗ ${f}`);
   }
