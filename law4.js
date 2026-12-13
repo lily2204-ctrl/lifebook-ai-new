@@ -64,6 +64,59 @@ export const SITUATIONS = {
 };
 export const MIN_SITUATIONS = 4;
 
+// ── the central deed of the page — owner ruling 2026-12-13, item 1 ──────────
+//
+// "In the story: the same central action on no more than three pages. If the
+// parent's request is 'loves to draw', drawing may be the connecting thread,
+// but every page needs a different moment (discovers, runs, shows, hides, is
+// startled, laughs...)."
+//
+// Not the same axis as "situation" above, and that is the whole point.
+// `situation` is the page's job in the PLOT — discovery, obstacle, climax. A
+// page can be a discovery and a climax and a quiet moment and still show the
+// hero bent over the same sheet of paper. In book 58ed6731 the six situations
+// were spread properly across twelve pages and the hero was drawing on nearly
+// all of them. The plot varied; the picture did not.
+//
+// This list lives HERE and not in director.js on purpose. The deed is a fact
+// about the story's words, so the writer owns it, and the director reads it.
+// The alternative — the director declaring the deed independently — produces a
+// gate that cannot be satisfied: if the text has the hero drawing on ten pages,
+// the director must either declare "drawing" ten times and fail forever, or
+// declare something the text does not say and hand the illustrator a
+// contradiction. One field, owned where the fact is.
+//
+// A connecting thread is allowed and is often right, which is why "drawing" is
+// on the list at all. It is capped like everything else, so the thread can run
+// through the book without becoming the book.
+export const DEEDS = {
+  "discovering": "מגלה",
+  "running": "רץ",
+  "showing": "מראה למישהו",
+  "hiding": "מתחבא",
+  "startled": "נבהל",
+  "laughing": "צוחק",
+  "making": "בונה או יוצר",
+  "drawing": "מצייר",
+  "waiting": "מחכה",
+  "searching": "מחפש",
+  "climbing": "מטפס",
+  "carrying": "נושא",
+  "giving": "נותן",
+  "reaching": "מושיט יד אל משהו",
+  "listening": "מקשיב",
+  "calling out": "קורא בקול",
+  "falling": "נופל או מועד",
+  "helping": "עוזר",
+  "choosing": "בוחר",
+  "opening": "פותח",
+  "arriving": "מגיע למקום",
+  "leaving": "יוצא ממקום",
+  "resting": "נח או נשכב",
+  "watching": "מתבונן מרחוק",
+};
+export const MAX_SAME_DEED = 3;
+
 // The count is of COUNTED characters, which is not the same as the number of
 // entries in the cast. Owner ruling 2026-12-07, after reading the first two test
 // plans: "in both books the two secondary characters are the teddy and mum. The
@@ -121,6 +174,8 @@ function castAndPlotRules() {
 - At least ${MIN_MET_IN_STORY} of the counted characters is somebody the hero MEETS DURING THE STORY — a friend, a child at the playground, a neighbour, a shopkeeper, a grandmother she goes to visit, an animal met on the way. Mark it "metInStory": true. A grown-up who was already at home on page 0 is a legitimate counted character but does NOT satisfy this: somebody new has to enter the hero's world inside the book.
 - Every counted character has a JOB IN THE PLOT: she helps, she gets in the way, or she changes something. A character who is only there to be sweet does not belong in the book. The one the hero meets especially — if the plot would be identical without her, she is decoration.
 - Use at least ${MIN_SITUATIONS} of these six kinds of page, and label each page with the one it is: ${Object.keys(SITUATIONS).join(", ")}.
+- EVERY PAGE HAS A DIFFERENT CENTRAL DEED — what the hero is DOING in that page's own sentences. Label each page with one of these: ${Object.keys(DEEDS).join(", ")}. No deed may be the central deed of more than ${MAX_SAME_DEED} of the twelve pages. If the customer's request is a thing the child loves to do — drawing, baking, football — that may be the thread running through the book, and it still may not be the deed on more than ${MAX_SAME_DEED} pages. On the others the hero does something ELSE about it: she discovers, she runs, she shows somebody, she hides it, she is startled, she laughs, she gives it away. A book where the hero does the same thing on nine pages is nine copies of one picture, whatever the plot says is happening and however the camera moves.
+- The deed must be a thing a reader could SEE in the picture. It is the verb of the page, not the mood of the page.
 - The plot needs a GOAL the hero wants, a REAL OBSTACLE that genuinely stands in the way (not a worry, not a feeling — something that is actually in the road), at least one TWIST where things turn out other than expected, and an ENDING that closes what the opening opened.
 - One page has a moment of humour and one page has a moment of warmth — both shown through what somebody DOES, never through a word naming a feeling. The age-language rule above is not relaxed for them.
 - Every character who appears in a page's text must be named in that page's "characters" list. The illustrator is given each character's fixed look automatically from the cast list, so describe each one ONCE, in the cast, and never re-describe them page by page.`;
@@ -138,6 +193,7 @@ function jsonRules(s) {
     "place": "the id of one declared place",
     "sceneChange": "what is different here from the previous page in this same place — a corner, an object, something that changed",
     "situation": "one of: ${Object.keys(SITUATIONS).join(" | ")}",
+    "deed": "one of: ${Object.keys(DEEDS).join(" | ")}" — the central thing the hero DOES on this page, no more than ${MAX_SAME_DEED} pages sharing one,
     "characters": [ "cast ids of the SECONDARY characters present on this page — never the hero" ],
     "wow": true on the single wow page and false everywhere else,
     "humour": true on the one humour page, "warmth": true on the one warmth page.
@@ -184,6 +240,9 @@ export function parsePagePlan(p) {
     place:       str(p?.place),
     sceneChange: str(p?.sceneChange),
     situation:   str(p?.situation).toLowerCase(),
+    // Lower-cased for the same reason as `situation`: it is matched against a
+    // closed list, and "Drawing" and "drawing" must not count as two deeds.
+    deed:        str(p?.deed).toLowerCase(),
     characters:  (Array.isArray(p?.characters) ? p.characters : []).map(c => String(c ?? "").trim()).filter(Boolean),
     wow:     p?.wow === true,
     humour:  p?.humour === true,
@@ -383,6 +442,30 @@ export function measureLaw4(story, { childAge, childName = "", standard, singleP
     failures.push(`סוגי סיטואציה שונים: ${distinctSituations.size} (נדרש ${MIN_SITUATIONS} מתוך 6)`);
   }
 
+  // 6b. the central deed. This is the count that answers the owner's item 1 —
+  // the complaint that the hero was drawing on nearly every page of 58ed6731
+  // while the plot, the places and the camera all varied correctly.
+  //
+  // A cap and not a distinctness rule, on purpose: the connecting thread is
+  // allowed. Three pages of drawing in a book about a child who loves to draw is
+  // the thread; eight is the book.
+  const deeds = pages.map(p => String(p.deed || "").toLowerCase());
+  const badDeed = deeds.map((v, i) => [i, v]).filter(([, v]) => !v || !(v in DEEDS));
+  if (badDeed.length) {
+    failures.push(`עמודים עם פעולה מרכזית לא מוכרת: ${badDeed.map(([i, v]) => `עמ' ${i}${v ? ` ("${v}")` : " (ריק)"}`).join(", ")}`);
+  }
+  const deedPages = new Map();
+  deeds.forEach((v, i) => {
+    if (!(v in DEEDS)) return;
+    if (!deedPages.has(v)) deedPages.set(v, []);
+    deedPages.get(v).push(i);
+  });
+  for (const [deed, on] of deedPages) {
+    if (on.length > MAX_SAME_DEED) {
+      failures.push(`הפעולה "${DEEDS[deed]}" (${deed}) היא הפעולה המרכזית ב-${on.length} עמודים — ${on.map(i => `עמ' ${i}`).join(", ")} (מקסימום ${MAX_SAME_DEED})`);
+    }
+  }
+
   // 7. the wow page. Both halves are counts: the flag, and the framing the flag
   // claims. "Breathtaking" is not measurable and is not measured — what is
   // measured is that exactly one page was nominated and that it is a wide shot.
@@ -435,6 +518,12 @@ export function measureLaw4(story, { childAge, childName = "", standard, singleP
       companions: companions.length,
       met: met.length,
       situations: distinctSituations.size,
+      // Every declared deed with the pages it is on, so a report or a sheet can
+      // show the spread without recomputing it. The owner's rule that an
+      // invisible count measures nothing applies here too: the cap above blocks,
+      // and this makes the distribution readable even on a book that passed.
+      deeds: Object.fromEntries([...deedPages].map(([d, on]) => [d, on])),
+      worstDeed: [...deedPages].reduce((a, b) => (b[1].length > a[1].length ? b : a), ["", []])[1].length,
       wowPages: wow.length,
     },
   };
@@ -488,18 +577,36 @@ export function formatPlan(story, measurement) {
   L.push(`  תפנית: ${plan.plot?.twist || "—"}`);
   L.push(`  סוף:   ${plan.plot?.ending || "—"}`);
   L.push("");
+  // The deed spread, as a block rather than only as a column, because the thing
+  // that failed in 58ed6731 is a DISTRIBUTION and a column of twelve rows does
+  // not show one. Printed whether the gate passed or not.
+  const deedSpread = new Map();
+  pages.forEach((p, i) => {
+    const d = String(p.deed || "").toLowerCase();
+    if (!d) return;
+    if (!deedSpread.has(d)) deedSpread.set(d, []);
+    deedSpread.get(d).push(i);
+  });
+  if (deedSpread.size) {
+    L.push(`פעולות מרכזיות (${deedSpread.size} שונות, מקסימום ${MAX_SAME_DEED} עמודים לפעולה):`);
+    for (const [d, on] of [...deedSpread].sort((a, b) => b[1].length - a[1].length)) {
+      L.push(`  ${(DEEDS[d] || d).padEnd(16)} ${on.length} עמודים — ${on.map(i => `עמ' ${i}`).join(", ")}${on.length > MAX_SAME_DEED ? "  ← מעל התקרה" : ""}`);
+    }
+    L.push("");
+  }
   L.push(`העמודים:`);
   for (const [i, p] of pages.entries()) {
     const flags = [p.wow && "וואו", p.humour && "הומור", p.warmth && "חום"].filter(Boolean).join("+");
     L.push(`  עמ' ${String(i).padStart(2)} | ${placeName(p.place).padEnd(18)} | ${
       (SITUATIONS[String(p.situation || "").toLowerCase()] || p.situation || "—").padEnd(12)} | ${
+      (DEEDS[String(p.deed || "").toLowerCase()] || p.deed || "—").padEnd(14)} | ${
       (p.characters || []).map(castName).join(", ") || "—"}${flags ? `  [${flags}]` : ""}`);
     if (p.sceneChange) L.push(`         מה השתנה: ${p.sceneChange}`);
   }
   if (measurement) {
     L.push("");
     L.push(measurement.blocking
-      ? `שער חוק 4: עובר — ${measurement.counts.places} מקומות, רצף ${measurement.counts.worstRun}, ${measurement.counts.cast} דמויות נספרות (מהן ${measurement.counts.met} שנפגשות בסיפור) + ${measurement.counts.companions} מלווים, ${measurement.counts.situations} סוגי סיטואציה`
+      ? `שער חוק 4: עובר — ${measurement.counts.places} מקומות, רצף ${measurement.counts.worstRun}, ${measurement.counts.cast} דמויות נספרות (מהן ${measurement.counts.met} שנפגשות בסיפור) + ${measurement.counts.companions} מלווים, ${measurement.counts.situations} סוגי סיטואציה, ${Object.keys(measurement.counts.deeds || {}).length} פעולות מרכזיות שונות (הגדולה: ${measurement.counts.worstDeed})`
       : `שער חוק 4: נכשל — ${measurement.failures.length} כשלים:`);
     for (const f of measurement.failures) L.push(`  ✗ ${f}`);
   }

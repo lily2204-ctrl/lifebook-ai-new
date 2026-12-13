@@ -12,12 +12,19 @@
 // ever stops being clean, every "fires" test below becomes meaningless — it
 // would be passing on the baseline's own failure — so that assertion runs
 // before all the others and is counted like any other.
+//
+// The DEED is not tested here. It is declared by the WRITER and measured in
+// law4.js — see tools/debug/law4-deed-gate.mjs for its own two-direction proof,
+// and the DEEDS import at the top of director.js for why it lives there. What
+// IS tested here is the one place the director reads it: the every-pair
+// combination rule, which needs the deed and the pose and the cast together.
 import {
-  measureDirection, parseDirection, ANGLES, ACTIONS, STAGINGS, POSES,
+  measureDirection, parseDirection, ANGLES, DEEDS, STAGINGS, POSES,
   COVER_STAGING, sameObject, normaliseObject,
-  MAX_SAME_ACTION, MAX_SAME_OBJECT, MAX_SAME_STAGING, MAX_SAME_POSE,
+  MAX_SAME_OBJECT, MAX_SAME_STAGING, MAX_SAME_POSE,
   MAX_CONSECUTIVE_PLACE,
 } from "../../director.js";
+import { MAX_SAME_DEED } from "../../law4.js";
 
 let fails = 0;
 const ok = (c, msg) => { console.log(`  ${c ? "✓" : "✗"} ${msg}`); if (!c) fails++; };
@@ -32,6 +39,11 @@ const PLACES = ["bedroom", "kitchen", "garden", "street", "classroom", "beach"];
 // Places change every two pages, so the longest run is 2 and the run gate has
 // headroom in both directions.
 const BASE_PLACES = Array.from({ length: 12 }, (_, i) => PLACES[Math.floor(i / 2)]);
+
+// The twelve deeds the WRITER declared. They sit on story.pages, not on the
+// director's pages, because that is where the engine puts them.
+const DEED = ["discovering", "running", "showing", "hiding", "startled", "laughing",
+              "making", "drawing", "waiting", "searching", "climbing", "giving"];
 
 const story = {
   coverFromPage: 4,
@@ -52,11 +64,10 @@ const story = {
   pages: Array.from({ length: 12 }, (_, i) => ({
     text: `Maya did something on page ${i}.${i % 2 ? " Mum was there too." : ""}`,
     place: BASE_PLACES[i],
+    deed: DEED[i],
   })),
 };
 
-const ACT = ["discovering", "running", "showing", "hiding", "startled", "laughing",
-             "making", "drawing", "waiting", "searching", "climbing", "giving"];
 const STG = ["face to face", "side by side", "the hero alone", "an adult bending over the hero",
              "the hero small in a large world", "an object large in the foreground",
              "a group gathered around the hero", "the hero following someone ahead",
@@ -70,7 +81,6 @@ const OBJ = ["a kite", "a torch", "a wooden box", "a ladder", "a blue bucket", "
 
 const basePages = Array.from({ length: 12 }, (_, i) => ({
   angle: A[i],
-  action: ACT[i],
   mainObject: OBJ[i],
   staging: STG[i],
   heroPose: PSE[i],
@@ -119,30 +129,37 @@ ok(clean.blocking, `תוכנית הבסיס עוברת${clean.blocking ? "" : ` 
 console.log("");
 
 console.log("── 1. אוצר המילים הסגור ──");
-ok(hit(plan(d => { d.pages[3].action = ""; }), /עמודים בלי פעולה מרכזית.*עמ' 3/),
-  "פעולה חסרה נתפסת");
-ok(hit(plan(d => { d.pages[3].action = "vibing"; }), /פעולה מרכזית שאינם ברשימה/),
-  "פעולה שאינה ברשימה נתפסת");
 ok(hit(plan(d => { d.pages[5].staging = ""; }), /עמודים בלי העמדה/), "העמדה חסרה נתפסת");
+ok(hit(plan(d => { d.pages[5].staging = "vibing"; }), /העמדה שאינם ברשימה/),
+  "העמדה שאינה ברשימה נתפסת");
 ok(hit(plan(d => { d.pages[5].heroPose = "floating"; }), /תנוחת הגיבור שאינם ברשימה/),
   "תנוחה שאינה ברשימה נתפסת");
 ok(hit(plan(d => { d.pages[2].mainObject = ""; }), /עמודים בלי חפץ מרכזי.*עמ' 2/),
   "חפץ מרכזי חסר נתפס");
 // Direction 2: a model answering in a different case must NOT be treated as a
 // new value — that is how a cap gets walked around without breaking a rule.
-const cased = plan(d => { d.pages.forEach((p, i) => { if (i < 4) p.action = "Opening"; }); });
-ok(hit(cased, /פעולה מרכזית חוזר/),
-  'ארבעה עמודים עם "Opening" באות גדולה נספרים כאותה פעולה, לא כארבע');
+//
+// The split is what makes this a real test. Page 0 of the baseline is already
+// "sitting"; pages 1–4 are set to "Sitting". Folded, that is one group of five
+// and the cap of four fires. Unfolded, it is a four and a one and NOTHING
+// fires. So the assertion passes only if the case-folding is doing the work —
+// an earlier version of this test used five identical capitals and would have
+// passed either way.
+const cased = plan(d => { [1, 2, 3, 4].forEach(i => { d.pages[i].heroPose = "Sitting"; }); });
+ok(hit(cased, /תנוחת הגיבור חוזר ביותר מ-4/),
+  '"Sitting" ב-4 עמודים ועוד "sitting" אחד נספרים כחמישה, לא כ-4+1');
 console.log("");
 
-// "opening" is deliberately NOT one of the baseline's twelve actions. Using one
-// that is — "drawing" sits on page 7 — made a three-page test secretly a
-// four-page test, and the gate was right while the test name was wrong.
-console.log(`── 2. תקרת הפעולה (${MAX_SAME_ACTION}) ──`);
-ok(!hit(plan(d => { [0, 1, 2].forEach(i => { d.pages[i].action = "opening"; }); }), /פעולה מרכזית חוזר/),
-  `${MAX_SAME_ACTION} עמודים עם אותה פעולה עוברים — התקרה היא "יותר מ-", לא "לפחות"`);
-ok(hit(plan(d => { [0, 1, 2, 3].forEach(i => { d.pages[i].action = "opening"; }); }), /פעולה מרכזית חוזר ביותר מ-3/),
-  `${MAX_SAME_ACTION + 1} עמודים עם אותה פעולה נחסמים`);
+// The deed's own cap is law 4's and is proved in tools/debug/law4-deed-gate.mjs.
+// What is asserted here is only that the director does NOT report it a second
+// time: one defect must produce one failure line, and a director sent back for
+// a deed it cannot change would loop forever.
+console.log("── 2. הפעולה היא של הכותב, והבמאי אינו סופר אותה שוב ──");
+const sameDeed = plan((d, s) => { [0, 1, 2, 3, 4].forEach(i => { s.pages[i].deed = "opening"; }); });
+ok(!hit(sameDeed, /פעולה מרכזית חוזר/),
+  "חמישה עמודים עם אותה פעולה אינם מייצרים שורת כשל בשער הבמאי — התקרה היא בחוק 4");
+ok(!hit(plan((d, s) => { s.pages[3].deed = ""; }), /בלי פעולה/),
+  "פעולה חסרה אינה מדווחת פעמיים — חוק 4 תופס אותה");
 console.log("");
 
 console.log(`── 3. תקרת החפץ המרכזי (${MAX_SAME_OBJECT}), והאיות שמתחמק ממנה ──`);
@@ -188,32 +205,44 @@ console.log("");
 console.log("── 6. הצירוף, על כל זוג ולא על שכנים — התיקון שהבעלים אישרה ──");
 // Non-adjacent on purpose: pages 1 and 10 are nine pages apart. A neighbours-
 // only rule, which was my first draft, finds nothing here.
-const farPair = plan(d => {
-  d.pages[10].action = d.pages[1].action;
+// Note which object each axis is mutated on: the deed on `s` (the writer's
+// page), the pose and the cast on `d` (the director's). The rule spans both, and
+// a test that reached for the deed on `d` would be mutating a field that no
+// longer exists and silently proving nothing.
+const farPair = plan((d, s) => {
+  s.pages[10].deed = s.pages[1].deed;
   d.pages[10].heroPose = d.pages[1].heroPose;
   d.pages[10].characters = [...d.pages[1].characters];
 });
 ok(hit(farPair, /אותה פעולה \+ אותן דמויות \+ אותה תנוחה.*עמ' 1 ו-10/),
   "זוג רחוק (1 ו-10) עם אותה פעולה, אותן דמויות ואותה תנוחה נחסם");
 // Direction 2, three ways: one axis different at a time must release the pair.
-ok(!hit(plan(d => {
+ok(!hit(plan((d) => {
   d.pages[10].heroPose = d.pages[1].heroPose;
   d.pages[10].characters = [...d.pages[1].characters];
 }), /אותה פעולה \+ אותן דמויות/), "אותה תנוחה ואותן דמויות אך פעולה אחרת — עובר");
-ok(!hit(plan(d => {
-  d.pages[10].action = d.pages[1].action;
+ok(!hit(plan((d, s) => {
+  s.pages[10].deed = s.pages[1].deed;
   d.pages[10].characters = [...d.pages[1].characters];
 }), /אותה פעולה \+ אותן דמויות/), "אותה פעולה ואותן דמויות אך תנוחה אחרת — עובר");
-ok(!hit(plan(d => {
-  d.pages[10].action = d.pages[1].action;
+ok(!hit(plan((d, s) => {
+  s.pages[10].deed = s.pages[1].deed;
   d.pages[10].heroPose = d.pages[1].heroPose;
 }), /אותה פעולה \+ אותן דמויות/), "אותה פעולה ואותה תנוחה אך דמויות אחרות — עובר");
 // The set, not the order.
-ok(hit(plan(d => {
-  d.pages[10].action = d.pages[1].action;
+ok(hit(plan((d, s) => {
+  s.pages[10].deed = s.pages[1].deed;
   d.pages[10].heroPose = d.pages[1].heroPose;
   d.pages[10].characters = ["mum", "hero"];
 }), /עמ' 1 ו-10/), '["mum","hero"] ו-["hero","mum"] הן אותה קבוצת דמויות');
+// A blank deed must not match every other blank deed. Without the guard in the
+// combo loop, two empty pages with the same pose and cast would report a pair
+// that is really one missing field, and 66 phantom pairs would bury the report.
+ok(!hit(plan((d, s) => {
+  s.pages[1].deed = ""; s.pages[10].deed = "";
+  d.pages[10].heroPose = d.pages[1].heroPose;
+  d.pages[10].characters = [...d.pages[1].characters];
+}), /אותה פעולה \+ אותן דמויות/), "שתי פעולות ריקות אינן נחשבות לאותה פעולה");
 console.log("");
 
 console.log(`── 7. רצף מקום (${MAX_CONSECUTIVE_PLACE}) ──`);
@@ -253,19 +282,19 @@ console.log("");
 
 console.log("── 10. הספירות מדווחות, כדי שהן יהיו נראות ──");
 const c = clean.counts;
-ok(c && c.actions && c.objects && c.stagings && c.poses && c.lights,
+ok(c && c.deeds && c.objects && c.stagings && c.poses && c.lights,
   `counts נושא את חמשת הצירים: ${c ? Object.keys(c).join(", ") : "חסר"}`);
 ok(Array.isArray(c?.darkPages), `darkPages הוא רשימה: [${c?.darkPages}]`);
 console.log("");
 
 console.log("── 11. אוצר המילים עצמו ──");
-ok(Object.keys(ACTIONS).length >= 20, `${Object.keys(ACTIONS).length} פעולות — די והותר ל-12 עמודים עם תקרה של 3`);
+ok(Object.keys(DEEDS).length >= 20, `${Object.keys(DEEDS).length} פעולות — די והותר ל-12 עמודים עם תקרה של 3`);
 ok(Object.keys(STAGINGS).length >= 12, `${Object.keys(STAGINGS).length} העמדות`);
 ok(Object.keys(POSES).length >= 10, `${Object.keys(POSES).length} תנוחות`);
 ok(COVER_STAGING in STAGINGS, "העמדת הכריכה היא ערך חוקי ברשימה הסגורה");
 // A list too small for its own cap would make the cap unsatisfiable and every
 // book would fail. 12 pages / cap 3 needs at least 4 actions, and so on.
-ok(Object.keys(ACTIONS).length >= Math.ceil(12 / MAX_SAME_ACTION), "רשימת הפעולות גדולה דיה כדי שהתקרה תהיה בת-קיום");
+ok(Object.keys(DEEDS).length >= Math.ceil(12 / MAX_SAME_DEED), "רשימת הפעולות גדולה דיה כדי שהתקרה תהיה בת-קיום");
 ok(Object.keys(STAGINGS).length - 1 >= Math.ceil(12 / MAX_SAME_STAGING),
   "רשימת ההעמדות, בלי העמדת הכריכה, גדולה דיה כדי שהתקרה תהיה בת-קיום");
 ok(Object.keys(POSES).length >= Math.ceil(12 / MAX_SAME_POSE), "רשימת התנוחות גדולה דיה כדי שהתקרה תהיה בת-קיום");
