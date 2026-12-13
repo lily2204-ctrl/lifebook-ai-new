@@ -36,7 +36,7 @@ const EDITOR_MODEL  = process.env.EDITOR_MODEL || STRONG_MODEL;
 const L3 = require('/Users/lilybendavid/Documents/GitHub/lifebook-ai/law3.js');
 const {
   measure, formatMeasurement, measureAgeLanguage, measureTitle,
-  findSoundWords, diffWords, mergeEditedText, wordRange, sentenceLimits, ageLanguageRule,
+  findSoundWords, diffWords, mergeEditedPages, mergeRepairedPages, pageIndexes, wordRange, sentenceLimits, ageLanguageRule,
   HARD_LEVELS, law3Rules, law3SampleBlock, buildEditorPrompt, buildFixWordsPrompt, SAMPLE_PAGE,
 } = L3;
 const printMeasurement = (m, label) => console.log(formatMeasurement(m, label));
@@ -148,10 +148,13 @@ async function runArm({ arm, model, edit, withSample, child, effort = null }) {
     let story = written, diff = null, edited0 = null;
     if (edit) {
       const edited = await callJson(EDITOR_MODEL, buildEditorPrompt({ story, ...child }), `${arm}/edit${attempt}`, effort);
-      // mergeEditedText, not `{ ...story, ...edited }`: text only, image fields
+      // mergeEditedPages, not `{ ...story, ...edited }`: text only, image fields
       // from the original. Changed 2026-12-03 so the harness merges the way
-      // production does — see the comment on mergeEditedText in law3.js.
-      if (Array.isArray(edited.pages) && edited.pages.length) story = mergeEditedText(story, edited);
+      // production does; changed again 2026-12-10 when both editor prompts
+      // started returning ONLY the pages they changed. The old positional merge
+      // would have read `edited.pages[0]` — the first CHANGED page — as page 0,
+      // and shifted the whole book without a word in the log.
+      story = mergeEditedPages(story, edited).story;
       diff = diffWords(written, story, child.childAge);
       edited0 = story;
     }
@@ -172,7 +175,10 @@ async function runArm({ arm, model, edit, withSample, child, effort = null }) {
         `${arm}/fix${round}`, effort);
       if (!Array.isArray(fixed.pages) || !fixed.pages.length) break;
       const before = story;
-      story = mergeEditedText(story, fixed);
+      const fm = mergeRepairedPages(story, fixed,
+        pageIndexes({ hard: al.hard, ambiguous: al.hardAmbiguous, sounds }));
+      if (!fm.applied.length) break;
+      story = fm.story;
       const after = measureAgeLanguage(story.pages || [], child.childAge);
       fixRounds.push({
         round,
