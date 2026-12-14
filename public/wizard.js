@@ -6,6 +6,7 @@ const closePhotoModal  = document.getElementById("closePhotoModal");
 const goToSetupBtn     = document.getElementById("goToSetupBtn");
 const cameraInput      = document.getElementById("cameraInput");
 const galleryInput     = document.getElementById("galleryInput");
+const photoCheckMsg    = document.getElementById("photoCheckMsg");
 
 const childNameInput     = document.getElementById("childName");
 const childAgeInput      = document.getElementById("childAge");
@@ -82,7 +83,21 @@ function bindStyleSelection() {
   });
 }
 
+// Photo-gate message inside the modal. Unlike showError it has NO timeout —
+// a rejection carries a reason and a tip, and both must survive long enough
+// to be read. It is cleared when the modal reopens or a new file is chosen.
+function setPhotoCheckMsg(msg, isError) {
+  if (!photoCheckMsg) return;
+  if (!msg) { photoCheckMsg.style.display = "none"; photoCheckMsg.textContent = ""; return; }
+  photoCheckMsg.textContent = msg;
+  photoCheckMsg.style.display = "block";
+  photoCheckMsg.style.background  = isError ? "rgba(200,60,60,0.08)"  : "rgba(200,146,42,0.10)";
+  photoCheckMsg.style.borderColor = isError ? "rgba(200,60,60,0.25)"  : "rgba(200,146,42,0.35)";
+  photoCheckMsg.style.color       = isError ? "#c03030" : "#8a6516";
+}
+
 function openModal() {
+  setPhotoCheckMsg("");
   if (photoModal) photoModal.classList.remove("hidden");
 }
 
@@ -160,14 +175,51 @@ async function handleSelectedFile(file) {
   if (!file) return;
 
   var uploadTitle = openPhotoModal && openPhotoModal.querySelector(".upload-title");
+  var prevTitle   = uploadTitle ? uploadTitle.textContent : "";
   if (openPhotoModal)  openPhotoModal.style.opacity = "0.6";
   if (uploadTitle)     uploadTitle.textContent       = "Loading...";
+
+  function restoreIdle() {
+    if (openPhotoModal) openPhotoModal.style.opacity = "1";
+    if (uploadTitle)    uploadTitle.textContent      = prevTitle || "Add photo";
+  }
 
   try {
     var rawDataUrl = await fileToDataURL(file);
     var compressed = await compressImageDataUrl(rawDataUrl, 1200, 0.82);
 
+    // Fields are saved BEFORE the gate, so nothing typed is ever at risk —
+    // a rejected photo returns to this same screen with everything intact.
     saveSetupData();
+
+    // ── Photo gate (owner mandate 2026-12-14) ─────────────────────────────
+    // The photo is judged HERE, at the moment of upload, before crop. Reject
+    // = friendly message with the reason and a tip, same screen, re-upload in
+    // the same modal. If the CHECK ITSELF fails → stop with "try again" —
+    // never a silent pass.
+    setPhotoCheckMsg("בודקים שהתמונה מתאימה לאיור הספר… זה לוקח כמה שניות.", false);
+    var checkRes = null, check = null;
+    try {
+      checkRes = await fetch(window.location.origin + "/api/photo-check", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ photo: compressed })
+      });
+      try { check = await checkRes.json(); } catch (e) {}
+    } catch (e) {}
+
+    if (!checkRes || !checkRes.ok || !check || check.status !== "ok") {
+      restoreIdle();
+      setPhotoCheckMsg((check && check.message) || "לא הצלחנו לבדוק את התמונה כרגע — נסו שוב בעוד רגע.", true);
+      return;
+    }
+    if (check.pass !== true) {
+      restoreIdle();
+      setPhotoCheckMsg((check.message || "התמונה שהעליתם לא מתאימה לאיור הספר.") +
+        " כל הפרטים שמילאתם נשמרו — פשוט בחרו כאן תמונה אחרת.", true);
+      return;
+    }
+    setPhotoCheckMsg("");
 
     updateBookData({
       bookId:             "",
@@ -182,8 +234,7 @@ async function handleSelectedFile(file) {
     setTimeout(function() { window.location.href = "crop.html"; }, 150);
 
   } catch(error) {
-    if (openPhotoModal)  openPhotoModal.style.opacity = "1";
-    if (uploadTitle)     uploadTitle.textContent       = "Add photo";
+    restoreIdle();
     showError(error.message || "Something went wrong loading the image.");
   }
 }
