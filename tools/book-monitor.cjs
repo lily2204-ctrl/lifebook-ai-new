@@ -77,6 +77,19 @@ function shortDate(iso) {
     console.log(`payment     ${data.payment_status || "—"}   unlocked=${!!data.purchase_unlocked}`);
     console.log(`status      recorded=${data.generated_book?.generationStatus || "(none)"}   measured=${missing.length ? "FAILED" : "complete"}`);
     if (data.generated_book?.generationFailedAt) console.log(`failed at   ${shortDate(data.generated_book.generationFailedAt)}`);
+    // The three records the owner asked to see in the tracking tool
+    // (ruling 2026-12-14): a gate stop, an editor that fell, and law 3's
+    // ladder. Display only — the enforcement lives in the engine.
+    if (data.generated_book?.qualityGate) {
+      console.log(`gate        BLOCKED by ${data.generated_book.qualityGate} — resume is refused; the story must be rewritten, not re-illustrated`);
+    }
+    if (data.generated_book?.editorFailed) {
+      console.log(`editor      FAILED ${shortDate(data.generated_book.editorFailed.at)} — the book shipped UNEDITED (allowed only because law 3 passed): ${data.generated_book.editorFailed.reason}`);
+    }
+    if (data.generated_book?.law3Record) {
+      const r3 = data.generated_book.law3Record;
+      console.log(`law 3       attempts=${r3.storyAttempts ?? "?"} · pre-edit ${r3.preEditVerdict} · shipped ${r3.postEditVerdict} · ${r3.ladder}`);
+    }
     console.log(`cover       ${data.cover_image ? "yes" : "MISSING"}`);
     console.log(`pages       ${images.filter(Boolean).length}/${pages.length} illustrated`);
 

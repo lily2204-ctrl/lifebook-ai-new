@@ -20,6 +20,7 @@ import { RATE_LIMIT_MAX_ATTEMPTS, isRateLimit, rateLimitWaitMs } from "./ratelim
 import {
   law4Standard, law4Rules, measureLaw4, parseScenePlan, parsePagePlan,
   castLookSentence, formatPlan, shouldWarnAboutSinglePlace,
+  COVER_ANGLES, parseCoverPlan, coverCompositionSentence,
 } from "./law4.js";
 // The skeleton draw (owner ruling 2026-12-08). Imported, never re-typed, for the
 // same reason as law 3 and law 4: tools/dump-variety.mjs proves the lists and the
@@ -965,14 +966,62 @@ async function alertOwnerBookFailed(bookId, childName, missing, reason) {
   const ownerEmail = process.env.ADMIN_EMAIL;
   if (!process.env.RESEND_API_KEY || !ownerEmail) return;
   try {
-    await resend.emails.send({
+    // Resend resolves with { error } instead of throwing — checked, or this
+    // alert mail silently "succeeds" on a 401 (proved live 2026-12-14).
+    const { error: sendErr } = await resend.emails.send({
       from: "Lifebook <lifebooks@lifebooksil.com>",
       to: ownerEmail,
       subject: `❌ ספר נכשל — חסרים איורים — ${childName || bookId.substring(0, 8)}`,
       text: `הפקת הספר נכשלה. חסרים איורים, ולכן הספר לא נשלח ללקוחה.\n\n${lines.join("\n")}\n`,
     });
+    if (sendErr) throw new Error(`Resend rejected the send: ${sendErr.message}`);
   } catch (err) {
     console.error(`alertOwnerBookFailed [${bookId}]: owner email failed: ${err.message}`);
+  }
+}
+
+// Owner ruling 2026-12-14 (fix 2d): "מייל שלא נשלח ללקוחה — התראה אליי. לקוחה
+// ששילמה חייבת לקבל את הקישור." The book-ready email deliberately never throws
+// (an email failure must not fail a finished book), which until now meant the
+// failure was one console.error line and nothing else — a paid customer with a
+// complete book and no link, and no one told. This alert is called from INSIDE
+// sendBookReadyEmail on both of its silent paths (no address recorded; Resend
+// send failed), so every call site is covered by one choke point. The log block
+// is the guarantee; the owner mail is best-effort — if Resend itself is down it
+// will fail for the owner too, and the log block is what remains. The alert
+// carries the delivery link so the owner can forward it to the customer by hand.
+async function alertOwnerEmailNotDelivered(book, reason) {
+  const appUrl = process.env.APP_URL || "https://app.lifebooksil.com";
+  const lines = [
+    `bookId      ${book.bookId}`,
+    `child       ${book.childName || "(unknown)"}`,
+    `customer    ${book.customerEmail || "(NO ADDRESS RECORDED)"}`,
+    `paid        ${book.purchaseUnlocked ? "yes — the customer is owed this link" : (book.paymentStatus || "unknown")}`,
+    `reason      ${reason}`,
+    `time        ${new Date().toISOString()}`,
+    `the link    ${appUrl}/delivery.html?bookId=${book.bookId}`,
+    `resend via  POST /api/books/${book.bookId}/resend-email`,
+  ];
+  console.error(
+    `\n${"!".repeat(72)}\n` +
+    `!!  BOOK-READY EMAIL NOT DELIVERED — the book is ready, the customer has no link\n` +
+    lines.map(l => `!!  ${l}`).join("\n") +
+    `\n${"!".repeat(72)}\n`
+  );
+  const ownerEmail = process.env.ADMIN_EMAIL;
+  if (!process.env.RESEND_API_KEY || !ownerEmail) return;
+  try {
+    // Same Resend { error } check as everywhere in this chain — without it the
+    // owner mail "succeeds" on a 401 and the alert claim is hollow.
+    const { error: sendErr } = await resend.emails.send({
+      from: "Lifebook <lifebooks@lifebooksil.com>",
+      to: ownerEmail,
+      subject: `⚠️ מייל "הספר מוכן" לא נשלח ללקוחה — ${book.childName || book.bookId.substring(0, 8)}`,
+      text: `הספר מוכן אבל הלקוחה לא קיבלה את הקישור. אפשר להעביר לה אותו ידנית.\n\n${lines.join("\n")}\n`,
+    });
+    if (sendErr) throw new Error(`Resend rejected the send: ${sendErr.message}`);
+  } catch (err) {
+    console.error(`alertOwnerEmailNotDelivered [${book.bookId}]: owner email failed too: ${err.message} — the log block above is the record`);
   }
 }
 
@@ -1195,7 +1244,10 @@ async function sendPaymentConfirmationEmail(book) {
   const lang      = book.language || "he";
 
   try {
-    await resend.emails.send({
+    // Resend resolves with { error } instead of throwing (proved live
+    // 2026-12-14) — without this check the catch below is dead code and the
+    // success log lies.
+    const { error: sendErr } = await resend.emails.send({
       from:    "Lifebook <lifebooks@lifebooksil.com>",
       to:      book.customerEmail,
       subject: lang === "en"
@@ -1345,6 +1397,7 @@ async function sendPaymentConfirmationEmail(book) {
 </html>
       `.trim()
     });
+    if (sendErr) throw new Error(`Resend rejected the send: ${sendErr.message} (${sendErr.name || sendErr.statusCode || "no code"})`);
     console.log("Payment confirmation email sent to:", book.customerEmail);
   } catch(err) {
     console.error("Failed to send payment confirmation email:", err.message);
@@ -1367,7 +1420,9 @@ async function sendPrintOrderConfirmationEmail(book) {
   const lang      = book.language || "he";
 
   try {
-    await resend.emails.send({
+    // Resend resolves with { error } instead of throwing (proved live
+    // 2026-12-14) — without this check the catch below is dead code.
+    const { error: sendErr } = await resend.emails.send({
       from:    "Lifebook <lifebooks@lifebooksil.com>",
       to:      book.customerEmail,
       subject: lang === "en"
@@ -1475,6 +1530,7 @@ async function sendPrintOrderConfirmationEmail(book) {
 </html>
       `.trim()
     });
+    if (sendErr) throw new Error(`Resend rejected the send: ${sendErr.message} (${sendErr.name || sendErr.statusCode || "no code"})`);
     console.log("Printed-order confirmation email sent to:", book.customerEmail);
   } catch(err) {
     console.error("Failed to send printed-order confirmation email:", err.message);
@@ -1516,7 +1572,9 @@ async function sendPrintSentToPressEmail(book, orderRefs = {}) {
   ].filter(Boolean).join("<br/>");
 
   try {
-    await resend.emails.send({
+    // Resend resolves with { error } instead of throwing (proved live
+    // 2026-12-14) — without this check the catch below is dead code.
+    const { error: sendErr } = await resend.emails.send({
       from:    "Lifebook <lifebooks@lifebooksil.com>",
       to:      book.customerEmail,
       subject: lang === "en"
@@ -1632,6 +1690,7 @@ async function sendPrintSentToPressEmail(book, orderRefs = {}) {
 </html>
       `.trim()
     });
+    if (sendErr) throw new Error(`Resend rejected the send: ${sendErr.message} (${sendErr.name || sendErr.statusCode || "no code"})`);
     console.log("Sent-to-press email sent to:", book.customerEmail);
   } catch(err) {
     console.error("Failed to send sent-to-press email:", err.message);
@@ -1640,7 +1699,12 @@ async function sendPrintSentToPressEmail(book, orderRefs = {}) {
 
 // ─── Email: Book ready (sent only after ALL images are generated) ─────────────
 async function sendBookReadyEmail(book) {
-  if (!book.customerEmail) return;
+  if (!book.customerEmail) {
+    // Silent path 1 (fix 2d): a paid book with no recorded address used to
+    // return with no trace at all. The owner is the only one who can bridge it.
+    await alertOwnerEmailNotDelivered(book, "no customer email recorded on the book — nothing was sent");
+    return;
+  }
 
   const appUrl    = process.env.APP_URL || "https://app.lifebooksil.com";
   const bookTitle = book.generatedBook?.title    || "Your Magical Storybook";
@@ -1651,7 +1715,12 @@ async function sendBookReadyEmail(book) {
   const lang = book.language || "he";
 
   try {
-    await resend.emails.send({
+    // The Resend SDK does NOT throw on an API error — it resolves with
+    // { data, error }. Proved live 2026-12-14: with a broken key this function
+    // logged "Book ready email sent" while Resend returned
+    // {"error":{"statusCode":401}}. So the returned error must be checked, or
+    // the alert below can never fire for an API-level failure.
+    const { error: sendErr } = await resend.emails.send({
       from: "Lifebook <lifebooks@lifebooksil.com>",
       to:   book.customerEmail,
       subject: lang === "en"
@@ -1816,10 +1885,14 @@ async function sendBookReadyEmail(book) {
 </html>
       `.trim()
     });
+    if (sendErr) throw new Error(`Resend rejected the send: ${sendErr.message} (${sendErr.name || sendErr.statusCode || "no code"})`);
     console.log("Book ready email sent to:", book.customerEmail);
   } catch(err) {
+    // Silent path 2 (fix 2d): still doesn't throw — an email failure must not
+    // fail a finished book — but it is no longer one log line. The owner is
+    // alerted with the link so the customer can be reached by hand.
     console.error("Failed to send book ready email:", err.message);
-    // Don't throw — email failure should not break the book generation
+    await alertOwnerEmailNotDelivered(book, `Resend send failed: ${err.message}`);
   }
 }
 
@@ -2626,19 +2699,52 @@ setInterval(() => {
 //
 // It reads exactly two story fields, `coverMoment` and `outfit`, and no page
 // text. That is what makes the early start legal — see `earlyCover`.
+// Owner ruling 2026-12-13, item 3 — the cover of 58ed6731 and its page 8 were
+// the same drawing. The cover's own composition is now declared by the writer
+// (coverFromPage, coverAngle — law4.js) and spliced in here by
+// coverCompositionSentence: the camera, the figures facing the reader, and the
+// upper third kept clear for the title. Empty string when no legal angle was
+// declared, which law 4 blocks on before this function is ever reached on a
+// wizard book; a template book has no law 4 and keeps today's behaviour exactly.
 function buildCoverScenePrompt(styleLock, story) {
   const coverMoment = story?.coverMoment || "";
   const coverOutfit = story?.outfit || "";
+  const composition = coverCompositionSentence(story);
   const coverScene = coverMoment
     ? `${coverMoment}${coverOutfit && !coverMoment.includes(coverOutfit) ? ` The hero is wearing ${coverOutfit}.` : ""} This is the cover illustration of a children's storybook: one single scene, warm and inviting.`
     : `The child is the hero of a children's storybook cover, shown in ONE single scene from the story${coverOutfit ? `, wearing ${coverOutfit}` : ""}. Beautiful cover composition, warm magical atmosphere.`;
-  return `${styleLock} ${coverScene} ONE scene only: the hero appears EXACTLY ONCE in the image. NO montage, NO collage, NO inset panels, NO vignettes, NO split panels, NO repeated figures, no character sheet, no multiple poses. Portrait orientation. Compose the frame freely — the scene may use the full height of the portrait. The child's full head, hair, and shoulders visible with clear space above; never cropped at the top. No English text or signs; any visible signage should be blank or in Hebrew. NO text, letters, words, numbers, captions, titles, watermarks, logos, or speech bubbles inside the image.`;
+  // "Compose the frame freely" is gone on purpose. It is one of the two phrasings
+  // LIFEBOOK_SPEC.md §1א names as the invitation that produced an invented ice
+  // cream, and it now also contradicts the title band the sentence above asks
+  // for. The 2:3 half of it — that the scene may use the whole height — stays.
+  return `${styleLock} ${coverScene}${composition ? ` ${composition}` : ""} ONE scene only: the hero appears EXACTLY ONCE in the image. NO montage, NO collage, NO inset panels, NO vignettes, NO split panels, NO repeated figures, no character sheet, no multiple poses. Portrait orientation. The scene may use the full height of the portrait. The child's full head, hair, and shoulders visible with clear space above; never cropped at the top. No English text or signs; any visible signage should be blank or in Hebrew. NO text, letters, words, numbers, captions, titles, watermarks, logos, or speech bubbles inside the image.`;
 }
 
 async function runBookGeneration(bookId, opts = {}) {
     try {
       const book = await getBook(bookId);
       if (!book) { console.error("generate-full: book not found", bookId); return; }
+
+      // ── The resume refusal ─────────────────────────────────────────────────
+      // Owner ruling 2026-12-14. A book stopped by a quality gate carries its
+      // story in the DB and empty page slots — exactly the shape a legitimate
+      // resume run looks for. So before this ruling, every resume route
+      // (payment webhooks, manual unlock, final-check draw, a plain re-POST)
+      // would skip STEP 2, skip both gates with it, and illustrate the very
+      // story the gate refused. A stop that can be walked around is not a stop.
+      //
+      // Refused HERE, at the single entry everything funnels through, rather
+      // than in each caller. `dumpPromptsOnly` stays allowed: it returns before
+      // any model call and spends nothing — it is how a blocked book gets
+      // inspected. The way forward for a blocked book is a rewritten story,
+      // not a resume: clear generatedBook deliberately, or make a new book.
+      // The throw carries qualityGate so the catch below keeps the status as
+      // blocked_by_quality_gate instead of downgrading it to plain "failed".
+      if (book.generatedBook?.generationStatus === "blocked_by_quality_gate" && !opts.dumpPromptsOnly) {
+        const e = new Error(`REFUSED to resume: this book was stopped by a quality gate (${book.generatedBook.qualityGate || "unrecorded gate"}) and its story must be rewritten, not illustrated. Clear generatedBook deliberately or create a new book.`);
+        e.qualityGate = book.generatedBook.qualityGate || "resume refusal";
+        throw e;
+      }
 
       console.log(`generate-full [${bookId}]: START — child: ${book.childName}, style: ${book.illustrationStyle}`);
 
@@ -2712,14 +2818,31 @@ async function runBookGeneration(bookId, opts = {}) {
       // made for this book — a template book, or a re-run where STEP 2 is
       // skipped because the story already exists.
       let variety = null;
-      // Law 3's final verdict, declared out here on purpose. STEP 2's own catch
-      // (search "STEP 2 FAILED") replaces the story with an ENGLISH PLACEHOLDER
-      // book and carries on to illustrate it, so a `throw` raised inside the
-      // law-3 ladder would be swallowed there and turn a blocked book into
-      // twelve paid illustrations of "Page 1 of X's magical adventure". The
-      // ladder therefore records the reason here and the stop happens after
-      // that catch, before STEP 3.
+      // Law 3's final verdict, declared out here on purpose. A `throw` raised
+      // inside the law-3 ladder would stop the book BEFORE the story is saved
+      // at "STEP 2 done" — and a blocked story that cannot be read is a stop
+      // nobody can learn from. The ladder therefore records the reason here,
+      // the story and both plans get saved, and the stop happens after the
+      // STEP 2 block, before STEP 3 spends anything.
+      // (The original reason for this placement — STEP 2's catch used to
+      // swallow throws into an English placeholder book — is gone: that
+      // placeholder was deleted by owner ruling 2026-12-14 and the catch now
+      // rethrows. The placement stays for the reason above.)
       let law3Blocked = null;
+      // The art director's verdict, declared out here for exactly the same
+      // reason and stopped at exactly the same line — owner ruling 2026-12-14:
+      // "if the director falls: one retry, and if it falls again — stop before
+      // the illustrations, no payment, and an alert to me."
+      //
+      // Until that ruling this stage DROPPED itself and the book carried on with
+      // the writer's own imagePrompts. The reasoning written here was that the
+      // director is an enhancement and not a law. The ruling overrides it, and
+      // the reason it was wrong is on the record: on 2026-12-14 a missing import
+      // made the director throw on every single book, its own catch swallowed
+      // the throw, and the only trace was one warning line in a log nobody was
+      // watching. A stage that is allowed to disappear quietly is a stage whose
+      // absence nobody measures.
+      let directorBlocked = null;
       console.log(`generate-full [${bookId}]: no photo-analysis step — the photo goes straight to images.edit (law 1.1) ${elapsed()}`);
 
       // ── STEP 2: Generate story text ───────────────────────────────────────────
@@ -2804,7 +2927,7 @@ async function runBookGeneration(bookId, opts = {}) {
             console.log(`generate-full [${bookId}]: הגרלת שלד — ${field} לא הוגרל: ${why}`);
           }
 
-          storyPrompt = `You are a premium personalized children's book writer.\n\n${writingRules}\n\nChild name: ${sanitizeBrandTerms(childName)}\nChild age: ${childAge}\nChild gender: ${childGender}\nStory direction: ${sanitizeBrandTerms(storyIdea)}\nIllustration style: ${safeStyle}\n${law3SampleBlock(bookLanguage)}\nReturn ONLY JSON:\n{\n  "title": "string",\n  "subtitle": "string",\n  "outfit": "string",\n  "coverMoment": "string",\n  "scenePlan": {\n    "places": [ { "id": "string", "name": "string", "look": "string" } ],\n    "cast":   [ { "id": "string", "nameInStory": "string", "look": "string", "role": "string" } ],\n    "plot":   { "goal": "string", "obstacle": "string", "twist": "string", "ending": "string" }\n  },\n  "pages": [\n    {\n      "text": "string",\n      "imagePrompt": "string",\n      "outfit": "string",\n      "hands": "string",\n      "place": "string",\n      "sceneChange": "string",\n      "situation": "string",\n      "characters": ["string"],\n      "wow": false,\n      "humour": false,\n      "warmth": false\n    }\n  ]\n}\n\nRules:\n- Exactly 12 story pages\n- The child must clearly be the hero\n- imagePrompt describes the SCENE ONLY — the action, the place, the props, the other characters, and the camera framing. It must NEVER describe the hero's appearance: not hair, not eyes, not skin, not face, not age, not build, not identifying marks, and never a claim such as "the same face as the previous page". Clothing is the one thing that is not part of identity — it comes from the story, not from the photograph — and it has its own fields, so keep it out of imagePrompt too. The hero's identity comes from the reference photograph at illustration time, not from your words — appearance words compete with the photograph and make the child drift into a different child. Refer to the hero only as "the young storybook hero" (for a boy) or "the young storybook heroine" (for a girl) — never "the child", "boy", or "girl", and never a real person or a photograph.\n- Each imagePrompt must be written FROM THAT PAGE'S OWN TEXT. Name the specific action happening in that page's sentences, the place it happens, every object and prop the text mentions, and every other character present (animals, friends, family) — named the way the cast list names them and NOT described again. Their looks are spliced into every page they appear on from the cast list, by the engine; a second description written here can only contradict the first one. If an imagePrompt could be swapped with another page's imagePrompt without anyone noticing, it is wrong — rewrite it.\n${HANDS_FIELD_RULE}\n${OUTFIT_FIELD_RULE}\n- "coverMoment" is EXTRA and is NOT one of the twelve pages. Do not spend a page on it and do not shorten the story for it: the "pages" array must still contain exactly 12 entries, and coverMoment re-uses a moment that already happens on one of them. (Measured 2026-12-03: without this sentence the model returned 11 pages three attempts running, having quietly given the twelfth to the cover.) It is ONE single representative moment from the story, for the cover illustration. Write it exactly like an imagePrompt — action, place, props, other characters, camera framing, and what the hands are doing — with no clothing (the book outfit is added for you), and include the hero EXACTLY ONCE. It must be one scene, in one place, at one instant. Never a summary of the whole story, never two or three scenes combined, never a montage, collage, inset panels or vignettes. Choose the single image that would make a child want to open the book.\n- Vary the camera across the twelve pages. Begin every imagePrompt with exactly one of these framings: "Wide establishing shot", "Full-body shot", "Medium shot", or "Close-up". Across the twelve pages use "Wide establishing shot" at least three times, "Full-body shot" at least three times, and "Close-up" no more than twice. Choose the framing that the page's own moment calls for — a quiet bedtime page, a running page, and a group page must not be framed alike.\n- No page numbers inside text\n- No brand names\n- Do not mention copyrighted characters or logos\n- Language: ${bookLanguage === "en" ? "Write the ENTIRE story in English only." : HEBREW_LANGUAGE_RULE} Keep every field the illustrator reads always in English for image generation — imagePrompt, coverMoment, and the "outfit" and "hands" fields at both book and page level — ENTIRELY in English, including the names of animals and secondary characters. Never put a Hebrew word inside them. Refer to a secondary character by a plain English description ("the little fox", "her grandmother"), not by its Hebrew name: Hebrew letters inside an image instruction invite the illustrator to draw lettering, which is forbidden. The one exception is "nameInStory" in the cast list, which must be the name EXACTLY as the story text writes it, in the story's own language — the engine uses it to check that nobody in the words is missing from the pictures, and it is never sent to the illustrator.\n${law4Rules({ childAge, childName, standard: law4, singlePlaceRequested: law4SinglePlace })}${varietyRules(variety, { childAge })}`;
+          storyPrompt = `You are a premium personalized children's book writer.\n\n${writingRules}\n\nChild name: ${sanitizeBrandTerms(childName)}\nChild age: ${childAge}\nChild gender: ${childGender}\nStory direction: ${sanitizeBrandTerms(storyIdea)}\nIllustration style: ${safeStyle}\n${law3SampleBlock(bookLanguage)}\nReturn ONLY JSON:\n{\n  "title": "string",\n  "subtitle": "string",\n  "outfit": "string",\n  "coverMoment": "string",\n  "coverFromPage": 0,\n  "coverAngle": "string",\n  "scenePlan": {\n    "places": [ { "id": "string", "name": "string", "look": "string" } ],\n    "cast":   [ { "id": "string", "nameInStory": "string", "look": "string", "role": "string" } ],\n    "plot":   { "goal": "string", "obstacle": "string", "twist": "string", "ending": "string" }\n  },\n  "pages": [\n    {\n      "text": "string",\n      "imagePrompt": "string",\n      "outfit": "string",\n      "hands": "string",\n      "place": "string",\n      "spot": "string",\n      "sceneChange": "string",\n      "situation": "string",\n      "deed": "string",\n      "characters": ["string"],\n      "wow": false,\n      "humour": false,\n      "warmth": false\n    }\n  ]\n}\n\nRules:\n- Exactly 12 story pages\n- The child must clearly be the hero\n- imagePrompt describes the SCENE ONLY — the action, the place, the props, the other characters, and the camera framing. It must NEVER describe the hero's appearance: not hair, not eyes, not skin, not face, not age, not build, not identifying marks, and never a claim such as "the same face as the previous page". Clothing is the one thing that is not part of identity — it comes from the story, not from the photograph — and it has its own fields, so keep it out of imagePrompt too. The hero's identity comes from the reference photograph at illustration time, not from your words — appearance words compete with the photograph and make the child drift into a different child. Refer to the hero only as "the young storybook hero" (for a boy) or "the young storybook heroine" (for a girl) — never "the child", "boy", or "girl", and never a real person or a photograph.\n- Each imagePrompt must be written FROM THAT PAGE'S OWN TEXT. Name the specific action happening in that page's sentences, the place it happens, every object and prop the text mentions, and every other character present (animals, friends, family) — named the way the cast list names them and NOT described again. Their looks are spliced into every page they appear on from the cast list, by the engine; a second description written here can only contradict the first one. If an imagePrompt could be swapped with another page's imagePrompt without anyone noticing, it is wrong — rewrite it.\n${HANDS_FIELD_RULE}\n${OUTFIT_FIELD_RULE}\n- "coverMoment" is EXTRA and is NOT one of the twelve pages. Do not spend a page on it and do not shorten the story for it: the "pages" array must still contain exactly 12 entries, and coverMoment re-uses a moment that already happens on one of them. (Measured 2026-12-03: without this sentence the model returned 11 pages three attempts running, having quietly given the twelfth to the cover.) It is ONE single representative moment from the story, for the cover illustration. Write the action, the place, the props, the other characters and what the hands are doing — and NOT the camera: the cover's camera is the "coverAngle" field below, and the engine writes it into the instruction for you. No clothing either (the book outfit is added for you). Include the hero EXACTLY ONCE. It must be one scene, in one place, at one instant. Never a summary of the whole story, never two or three scenes combined, never a montage, collage, inset panels or vignettes. Choose the single image that would make a child want to open the book — and choose a moment that happens in DAYLIGHT: the cover of this book is always a daylight picture, even if the moment you like best is at night.\n- "coverFromPage" is the NUMBER (0-11) of the page whose moment the cover re-uses. Say which one. The illustrator of that page is told it is the cover's moment and must draw a DIFFERENT picture of it, and that cannot be done without the number.\n- "coverAngle" is where the camera stands for the COVER. Write back exactly one of these, spelled exactly as it appears here: ${Object.keys(COVER_ANGLES).map(a => `"${a}"`).join(" | ")}. The cover is not the page drawn a second time. On the cover the figures look out of the picture at the child holding the book, the upper third of the frame is left calm and uncluttered for the title, and the camera is deliberately not the camera the page will get. Choose the angle that shows the hero's face largest and clearest — a child in a shop picks a book up by the face on the front.\n- Vary the camera across the twelve pages. Begin every imagePrompt with exactly one of these framings: "Wide establishing shot", "Full-body shot", "Medium shot", or "Close-up". Across the twelve pages use "Wide establishing shot" at least three times, "Full-body shot" at least three times, and "Close-up" no more than twice. Choose the framing that the page's own moment calls for — a quiet bedtime page, a running page, and a group page must not be framed alike.\n- No page numbers inside text\n- No brand names\n- Do not mention copyrighted characters or logos\n- Language: ${bookLanguage === "en" ? "Write the ENTIRE story in English only." : HEBREW_LANGUAGE_RULE} Keep every field the illustrator reads always in English for image generation — imagePrompt, coverMoment, and the "outfit" and "hands" fields at both book and page level — ENTIRELY in English, including the names of animals and secondary characters. Never put a Hebrew word inside them. Refer to a secondary character by a plain English description ("the little fox", "her grandmother"), not by its Hebrew name: Hebrew letters inside an image instruction invite the illustrator to draw lettering, which is forbidden. The one exception is "nameInStory" in the cast list, which must be the name EXACTLY as the story text writes it, in the story's own language — the engine uses it to check that nobody in the words is missing from the pictures, and it is never sent to the illustrator.\n${law4Rules({ childAge, childName, standard: law4, singlePlaceRequested: law4SinglePlace })}${varietyRules(variety, { childAge })}`;
         }
 
         // ── OpenAI call (identical for both modes) — up to 2 retries if <12 pages ──
@@ -2847,6 +2970,13 @@ async function runBookGeneration(bookId, opts = {}) {
             // The cover is one moment, not the whole story. Passed through the
             // law 1.3 filter like any other image instruction.
             coverMoment: sanitizeImagePrompt(String(data.coverMoment || "").trim(), "cover moment"),
+            // The cover's composition — which page's moment it re-uses, and where
+            // the camera stands. Owner item 3, 2026-12-13. Declared here by the
+            // writer and not by the art director for one reason of ordering: the
+            // cover is drawn a few lines below, before the director exists.
+            // Measured in measureLaw4 (section 6c) BEFORE that, so an undeclared
+            // cover costs a retry and not an illustration.
+            ...parseCoverPlan(data),
             // Law 4's declarations. Kept for every book, including template
             // books, where it simply comes back empty — storing an empty plan
             // is cheaper than a field that sometimes does not exist. Note what
@@ -3046,7 +3176,7 @@ async function runBookGeneration(bookId, opts = {}) {
             const coverStory  = generatedBook;
             const coverPrompt = buildCoverScenePrompt(buildStyleLock(illustrationStyle), coverStory);
             earlyCoverPrompt  = coverPrompt;
-            console.log(`generate-full [${bookId}]: cover STARTED EARLY ${elapsed()} — in parallel with the editing stage. coverMoment=${coverStory.coverMoment ? `"${String(coverStory.coverMoment).slice(0, 70)}..."` : "(none — generic cover scene)"}`);
+            console.log(`generate-full [${bookId}]: cover STARTED EARLY ${elapsed()} — in parallel with the editing stage. coverMoment=${coverStory.coverMoment ? `"${String(coverStory.coverMoment).slice(0, 70)}..."` : "(none — generic cover scene)"} · fromPage=${Number.isInteger(coverStory.coverFromPage) ? coverStory.coverFromPage : "—"} · angle=${coverStory.coverAngle ? `"${coverStory.coverAngle}"` : "—"} · composition ${coverCompositionSentence(coverStory) ? "SPLICED" : "MISSING — the cover has no declared camera"}`);
             // Resolves to null on any failure and never rejects: an unawaited
             // rejection here would take the whole process down over an
             // illustration that STEP 3+4a is perfectly capable of redrawing.
@@ -3290,10 +3420,22 @@ async function runBookGeneration(bookId, opts = {}) {
                 console.log(`generate-full [${bookId}]: law 4 after editing — ${afterEdit.blocking ? "PASS" : `still ${afterEdit.failures.length} failure(s): ${afterEdit.failures.join("; ")}`} (report only at this stage)`);
               }
             } catch (editErr) {
-              // The story already exists and is already good enough to ship.
-              // Losing the polish is a quality regression; losing the book is a
-              // failed order. So this catch keeps the unedited story.
-              console.error(`generate-full [${bookId}]: ⚠️ STEP 2b editing FAILED — ${editErr.message} — shipping the unedited story`);
+              // Owner ruling 2026-12-14: "מותר להמשיך עם הסיפור הלא ערוך רק אם
+              // הוא עבר את חוק 3 לפני העריכה. אחרת — עצירה. ובכל מקרה נרשם
+              // בכלי המעקב."
+              //
+              // The first half is enforced two blocks below, not here: rung 3
+              // sits OUTSIDE this catch and measures whatever story is about to
+              // ship — on this path, the unedited one — and sets law3Blocked if
+              // it fails, which stops the book before a single illustration.
+              // So "continue only if the unedited story passes law 3" is the
+              // structure, not a promise. What this catch itself does is keep
+              // the unedited story AND write the record: law3Record.ladder says
+              // "editing threw" (written at rung 3), and editorFailed below
+              // survives into generated_book so the monitoring tool shows the
+              // book shipped unpolished even when law 3 then passes.
+              console.error(`generate-full [${bookId}]: ⚠️ STEP 2b editing FAILED — ${editErr.message} — the unedited story continues ONLY if it passes law 3 at rung 3 below`);
+              generatedBook = { ...generatedBook, editorFailed: { reason: editErr.message, at: new Date().toISOString() } };
             }
 
             // Rung 3, and the reason it sits OUTSIDE the catch above: that catch
@@ -3342,11 +3484,20 @@ async function runBookGeneration(bookId, opts = {}) {
           //  2. It does NOT run on a book that failed law 3 — that book is about
           //     to be thrown two blocks below, and a text call on it is money
           //     spent on a book nobody will see.
-          //  3. A director that fails its own gate twice is DROPPED, and the
-          //     writer's own imagePrompts ship untouched. It is an enhancement,
-          //     not a law: the two supreme laws and law 3 are the things worth
-          //     failing a book over, and "the pictures could have been better"
-          //     is not one of them. The log says so out loud when it happens.
+          //  3. One attempt and ONE retry. If the second one fails its gate, or
+          //     if the call throws, the BOOK STOPS before the page illustrations
+          //     — owner ruling 2026-12-14. See `directorBlocked`.
+          //
+          //     This reverses what stood here before: "a director that fails
+          //     twice is DROPPED and the writer's own imagePrompts ship — it is
+          //     an enhancement, not a law." That reasoning is kept in the record
+          //     because it is what produced the defect. It is not wrong about
+          //     the director's importance; it is wrong about silence. A stage
+          //     permitted to vanish without stopping anything is a stage whose
+          //     absence is never noticed, and on 2026-12-14 exactly that
+          //     happened — a missing import threw on every book, this block's
+          //     own catch swallowed it, and the books came out undirected while
+          //     the run reported success.
           if (law4 && !law3Blocked) {
             try {
               let direction = null, dm = null, feedback = "";
@@ -3373,6 +3524,9 @@ async function runBookGeneration(bookId, opts = {}) {
                 const plan = formatDirection(generatedBook, direction, dm);
                 console.log(`\n${"=".repeat(78)}\nתוכנית הבמאי האמנותי — ספר ${bookId}\n${"=".repeat(78)}\n${plan}\n${"=".repeat(78)}\n`);
                 if (restored.length) console.warn(`generate-full [${bookId}]: STEP 2c — characters the code put back on the page because the words name them: ${restored.join(", ")}`);
+                // Owner ruling 2026-12-14: the plan files PROTECT NOTHING. They
+                // are paper for her eye after the fact; the enforcement is the
+                // gate above, and a failed write here costs nothing but paper.
                 try {
                   const out = path.join(__dirname, "tools", "debug", `director-plan-${bookId.slice(0, 8)}-${new Date().toISOString().replace(/[:.]/g, "-")}.txt`);
                   fs.writeFileSync(out, plan, "utf8");
@@ -3381,12 +3535,21 @@ async function runBookGeneration(bookId, opts = {}) {
                   console.warn(`generate-full [${bookId}]: could not write the director plan to disk — ${e.message}`);
                 }
               } else {
-                console.warn(`generate-full [${bookId}]: STEP 2c — the art director FAILED its gate twice and was DROPPED. The writer's own imagePrompts ship. Last failures: ${dm?.failures.join(" | ") || "none recorded"}`);
+                // Two attempts — the first and its one retry — and the gate
+                // still fails. The book stops. Recorded here and thrown below,
+                // next to law 3's stop, so the story and both plans are saved
+                // and readable before anything is spent on the twelve pages.
+                directorBlocked = `the gate failed on both attempts — ${dm?.failures.join(" | ") || "no failures recorded, which is itself wrong"}`;
+                console.error(`generate-full [${bookId}]: STEP 2c — the art director FAILED its gate on both attempts. The book STOPS before the page illustrations. ${directorBlocked}`);
               }
             } catch (e) {
-              // Same posture as the gate failure: a director that throws costs
-              // the book nothing but a plainer set of pictures.
-              console.warn(`generate-full [${bookId}]: STEP 2c — the art director threw and was skipped: ${e.message}`);
+              // A throw is the same verdict as a failed gate, and it is the case
+              // that actually happened: the missing import of 2026-12-14 landed
+              // HERE, not in the gate. This catch used to swallow it and let the
+              // book ship without a director at all. It now records the reason
+              // and the book stops below, like any other quality-stage failure.
+              directorBlocked = `the director threw: ${e.message}`;
+              console.error(`generate-full [${bookId}]: STEP 2c — the art director THREW. The book STOPS before the page illustrations. ${e.message}`, e.stack?.split("\n")[1] || "");
             }
           }
 
@@ -3394,9 +3557,11 @@ async function runBookGeneration(bookId, opts = {}) {
           console.log(`generate-full [${bookId}]: STEP 2 done — ${generatedBook.pages.length} pages`);
           console.log(`generate-full [${bookId}]: STEP 2 imagePrompts —`, JSON.stringify(generatedBook.pages.map((p, i) => ({ i, imagePrompt: p.imagePrompt }))));
 
-          // Scene + framing gate. Reports only — it never blocks, retries, or
-          // changes a customer's book. A FAIL here is a signal to the owner that
-          // the writer drifted back to one template for twelve pages.
+          // Scene plan + framing gate. Reports only — PROTECTS NOTHING (owner
+          // ruling 2026-12-14: left as-is on purpose, with that stated). It
+          // never blocks, retries, or changes a customer's book. A FAIL here is
+          // a signal to the owner that the writer drifted back to one template
+          // for twelve pages — a question for her eye, not a verdict.
           // The scene plan, in full, before a single illustration is paid for —
           // owner ruling 2026-12-07. Printed to the log AND written to the debug
           // folder, because a plan she has to go hunting for in a log is a plan
@@ -3424,20 +3589,36 @@ async function runBookGeneration(bookId, opts = {}) {
             console.log(`generate-full [${bookId}]:\n${formatVariety(measureVariety(generatedBook, variety))}`);
           }
 
+          // Despite the word GATE in its log line, this PROTECTS NOTHING — it
+          // counts framings and word overlap, prints, and the run continues
+          // identically on PASS and on FAIL (owner ruling 2026-12-14: stays
+          // display-only, stated out loud).
           const promptCheck = scoreImagePrompts(generatedBook.pages);
           console.log(`generate-full [${bookId}]: GATE prompts ${promptCheck.honoured ? "PASS" : "FAIL"} — framings ${JSON.stringify(promptCheck.counts)}, worst overlap ${(promptCheck.worstOverlap * 100).toFixed(0)}%`);
           promptCheck.reasons.forEach(r => console.warn(`generate-full [${bookId}]: GATE prompts — ${r}`));
         } catch (err) {
-          console.error(`generate-full [${bookId}]: STEP 2 FAILED — ${err.message}`);
-          const fallbackBook = {
-            title: `${childName}'s Magical Adventure`,
-            subtitle: "A story where you are the hero",
-            pages: Array.from({length: 12}, (_, i) => ({
-              text: `Page ${i+1} of ${childName}'s magical adventure.`,
-              imagePrompt: `A young child in a magical storybook adventure, page ${i+1}, warm illustrated style.`
-            }))
-          };
-          await updateBookField(bookId, { generatedBook: fallbackBook });
+          // The English placeholder that used to be built here is DELETED —
+          // owner ruling 2026-12-14: "ספר הדמה באנגלית: למחוק לגמרי. כשל בשלב 2
+          // = עצירה רועשת, סטטוס נכשל, התראה אליי."
+          //
+          // What it did, on the record: any throw inside STEP 2 was answered
+          // with a 12-page English book ("${childName}'s Magical Adventure",
+          // "Page N of ...") written to the DB with updateBookField, and the
+          // run carried on to ILLUSTRATE it and report success. Proved in
+          // production: two of Milan's books (3511779d, 6d912a62, both
+          // 2026-12-01) carry exactly that text — the English preview the owner
+          // saw. Worse, because this catch sits AFTER the story save at "STEP 2
+          // done", a throw in the gates that follow the save (measureLaw4,
+          // formatPlan, scoreImagePrompts) overwrote a GOOD saved story with
+          // the placeholder before illustrating it.
+          //
+          // Now the throw travels to the outer FATAL catch, which is already
+          // loud in all three required ways: generationStatus=failed,
+          // setGenStage(failed), alertOwnerBookFailed. The story saved at
+          // "STEP 2 done" — if the throw came after it — stays in the DB,
+          // readable, never overwritten.
+          console.error(`generate-full [${bookId}]: STEP 2 FAILED — ${err.message} — the book STOPS (no placeholder, nothing overwritten)`);
+          throw err;
         }
       } else {
         // ── Resume run: law 4 has to be recovered, not assumed absent ───────
@@ -3482,7 +3663,36 @@ async function runBookGeneration(bookId, opts = {}) {
       // read; what does not happen is a single illustration call. The outer
       // catch turns this into generationStatus=failed plus the owner alert.
       if (law3Blocked) {
-        throw new Error(`law 3 BLOCKING failure after the full ladder (extra editor round + pre-edit fallback) — ${law3Blocked}`);
+        // `qualityGate` rides on the error so the outer catch can tell a book
+        // STOPPED BY A GATE from a book that crashed. The two get different
+        // statuses because they have different futures: a crashed book may be
+        // resumed as-is; a gate-stopped book must NOT be — its story is the
+        // thing that failed, and illustrating it unchanged just pays for the
+        // failure. Owner ruling 2026-12-14 ("מעקף ההמשך").
+        const e = new Error(`law 3 BLOCKING failure after the full ladder (extra editor round + pre-edit fallback) — ${law3Blocked}`);
+        e.qualityGate = "law 3";
+        throw e;
+      }
+
+      // The art director's stop, in the same place and for the same reason —
+      // owner ruling 2026-12-14. After this line the twelve page illustrations
+      // are paid for; before it, nothing but the early cover is.
+      //
+      // Say the exposure plainly rather than claim a clean stop: the cover is
+      // started EARLY, in parallel with the editing stage, which is BEFORE the
+      // director exists (see "cover STARTED EARLY"). So a director failure
+      // stops the book having spent ~$0.055 on a cover nobody will see, and
+      // having saved the ~$0.66 the twelve pages would have cost. The alternative
+      // — moving the cover after the director — would add the director's whole
+      // latency to every successful book to save five cents on a failing one.
+      //
+      // Law 3 is checked first on purpose. If both failed, the text failure is
+      // the one worth naming: a director gate on a story that breaks law 3 is a
+      // measurement of a book that was never going to ship anyway.
+      if (directorBlocked) {
+        const e = new Error(`art director BLOCKING failure after the retry — ${directorBlocked}`);
+        e.qualityGate = "art director";
+        throw e;
       }
 
       // ── The plans gate ─────────────────────────────────────────────────────
@@ -4056,12 +4266,23 @@ async function runBookGeneration(bookId, opts = {}) {
       // A throw anywhere above — a missing reference photo, a dead story step —
       // is also a failed book, and must be as loud as a missing illustration.
       // Otherwise the only trace is one line in a log nobody is watching.
+      //
+      // Two statuses, not one, because they ask for opposite treatment on
+      // resume (owner ruling 2026-12-14). "failed" = the machinery broke; the
+      // saved story (if any) is innocent and a resume may illustrate it.
+      // "blocked_by_quality_gate" = a gate measured the saved story and said
+      // NO; a resume would illustrate the very thing that was refused, so the
+      // entry check at the top of this function turns it away. A plain string
+      // match on err.message would rot the first time someone rewords an error,
+      // so the verdict travels as a property set where the gate throws.
+      const status = err.qualityGate ? "blocked_by_quality_gate" : "failed";
       console.error(`generate-full [${bookId}]: FATAL ERROR — ${err.message}`, err.stack?.split('\n')[1] || '');
       setGenStage(bookId, "failed", err.message);
       try {
         const sofar = await getBookLight(bookId);
         await setGenerationStatus(bookId, sofar?.generatedBook, {
-          generationStatus: "failed",
+          generationStatus: status,
+          ...(err.qualityGate ? { qualityGate: err.qualityGate } : {}),
           failedPages: [],
           generationFailedAt: new Date().toISOString(),
         });
@@ -4386,7 +4607,10 @@ app.post("/api/contact", async (req, res) => {
     const adminEmail = process.env.ADMIN_EMAIL || "onlinelifebooks@gmail.com";
 
     // ── Notify admin ──────────────────────────────────────────────────────────
-    await resend.emails.send({
+    // Resend resolves with { error } instead of throwing (proved live
+    // 2026-12-14) — without these checks the endpoint answers ok:true while
+    // neither mail went anywhere.
+    const { error: adminErr } = await resend.emails.send({
       from:    "Lifebook Contact <lifebooks@lifebooksil.com>",
       to:      [adminEmail],
       replyTo: email,
@@ -4425,7 +4649,8 @@ app.post("/api/contact", async (req, res) => {
     });
 
     // ── Auto-reply to sender ──────────────────────────────────────────────────
-    await resend.emails.send({
+    if (adminErr) throw new Error(`Resend rejected the admin notify: ${adminErr.message} (${adminErr.name || adminErr.statusCode || "no code"})`);
+    const { error: replyErr } = await resend.emails.send({
       from:    "Lifebook <lifebooks@lifebooksil.com>",
       to:      [email],
       subject: "We got your message! 📖",
@@ -4462,6 +4687,7 @@ app.post("/api/contact", async (req, res) => {
       `,
     });
 
+    if (replyErr) throw new Error(`Resend rejected the auto-reply: ${replyErr.message} (${replyErr.name || replyErr.statusCode || "no code"})`);
     console.log(`Contact form submitted by ${name} <${email}> — topic: ${subjectLine}`);
     return res.json({ ok: true });
   } catch (err) {

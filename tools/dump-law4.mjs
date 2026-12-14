@@ -7,7 +7,17 @@
 // Read-only: no AI call, no DB write, nothing paid.
 // Usage: node tools/dump-law4.mjs
 
-import { measureLaw4, law4Standard, castLookSentence, formatPlan, shouldWarnAboutSinglePlace }
+//
+// This file keeps its OWN fixture rather than sharing
+// tools/debug/_fixture-law4-book.mjs, on purpose: that one is an English
+// 12-page book with a plain cast, and the cases here need this exact shape — a
+// Hebrew story, age 3, a companion from the customer's request, and a secondary
+// CHILD whose look is the one case law 1.3's ownership test cannot help with.
+// The price of the second fixture is that every new declared field has to be
+// added to both, and section 1 is what makes that failure loud instead of
+// silent. The cover's own gate is proved in tools/debug/law4-cover-gate.mjs and
+// is deliberately not duplicated in the catalogue below.
+import { measureLaw4, law4Standard, castLookSentence, formatPlan, shouldWarnAboutSinglePlace, DEEDS, COVER_ANGLES }
   from '../law4.js';
 import { protectAppearance, stripAppearanceWords } from '../law1.js';
 
@@ -23,9 +33,18 @@ function goodStory() {
   // the one met during the story. That shape is the owner's rule 2026-12-07,
   // and the old fixture (teddy + fox, both counted) would now rightly fail.
   const chars = place.map((_, i) => (i >= 3 ? ['bear', 'fox'] : ['bear', 'mom']));
+  // Twelve distinct deeds, taken from the list rather than typed, so a renamed
+  // deed breaks here in section 1 instead of quietly turning every later case
+  // into a test that passes on the baseline's own failure.
+  const deed = Object.keys(DEEDS).slice(0, 12);
   return {
     title: 'נועם והדובי שעף',
     subtitle: 'סיפור על רוח',
+    // The cover: one moment, the page it re-uses, and its own camera. Owner item
+    // 3, 2026-12-13 — the cover of 58ed6731 and its page 8 were one drawing.
+    coverMoment: 'The young storybook hero holds a small brown teddy bear up against the wind on the open hill, both arms around it.',
+    coverFromPage: 8,
+    coverAngle: Object.keys(COVER_ANGLES)[0],
     scenePlan: {
       places: [
         { id: 'home', name: 'the kitchen', look: 'a low wooden table, flour on it' },
@@ -47,6 +66,7 @@ function goodStory() {
       place: pl,
       sceneChange: `change ${i}`,
       situation: situation[i],
+      deed: deed[i],
       characters: chars[i],
       wow: i === 8,
       humour: i === 5,

@@ -64,6 +64,156 @@ export const SITUATIONS = {
 };
 export const MIN_SITUATIONS = 4;
 
+// ── the central deed of the page — owner ruling 2026-12-13, item 1 ──────────
+//
+// "In the story: the same central action on no more than three pages. If the
+// parent's request is 'loves to draw', drawing may be the connecting thread,
+// but every page needs a different moment (discovers, runs, shows, hides, is
+// startled, laughs...)."
+//
+// Not the same axis as "situation" above, and that is the whole point.
+// `situation` is the page's job in the PLOT — discovery, obstacle, climax. A
+// page can be a discovery and a climax and a quiet moment and still show the
+// hero bent over the same sheet of paper. In book 58ed6731 the six situations
+// were spread properly across twelve pages and the hero was drawing on nearly
+// all of them. The plot varied; the picture did not.
+//
+// This list lives HERE and not in director.js on purpose. The deed is a fact
+// about the story's words, so the writer owns it, and the director reads it.
+// The alternative — the director declaring the deed independently — produces a
+// gate that cannot be satisfied: if the text has the hero drawing on ten pages,
+// the director must either declare "drawing" ten times and fail forever, or
+// declare something the text does not say and hand the illustrator a
+// contradiction. One field, owned where the fact is.
+//
+// A connecting thread is allowed and is often right, which is why "drawing" is
+// on the list at all. It is capped like everything else, so the thread can run
+// through the book without becoming the book.
+export const DEEDS = {
+  "discovering": "מגלה",
+  "running": "רץ",
+  "showing": "מראה למישהו",
+  "hiding": "מתחבא",
+  "startled": "נבהל",
+  "laughing": "צוחק",
+  "making": "בונה או יוצר",
+  "drawing": "מצייר",
+  "waiting": "מחכה",
+  "searching": "מחפש",
+  "climbing": "מטפס",
+  "carrying": "נושא",
+  "giving": "נותן",
+  "reaching": "מושיט יד אל משהו",
+  "listening": "מקשיב",
+  "calling out": "קורא בקול",
+  "falling": "נופל או מועד",
+  "helping": "עוזר",
+  "choosing": "בוחר",
+  "opening": "פותח",
+  "arriving": "מגיע למקום",
+  "leaving": "יוצא ממקום",
+  "resting": "נח או נשכב",
+  "watching": "מתבונן מרחוק",
+};
+export const MAX_SAME_DEED = 3;
+
+// ── the exact point inside the place — owner ruling 2026-12-14, item 1 ───────
+//
+// Her words, on the contact sheet of book 0c297fe6: "pages 5, 6, 7 (and the
+// cover too) — the same scene from different angles. Exactly what we did not
+// want. The reason: 'place' is too general ('the courtyard'). We need another
+// field — the exact point inside the place (by the table, on the bench, by the
+// gate...)."
+//
+// She is right about the cause and it is worth stating precisely, because it is
+// the same mistake law 4 was built to stop, one level down. `place` was made a
+// declared field so the counting could be arithmetic — and the arithmetic was
+// correct: the courtyard holds three pages, the cap is three, the gate passed.
+// What the arithmetic could not see is that all three pages, and the cover with
+// them, happen at the SAME TABLE in that courtyard. A place a child could walk
+// to is a room; a picture is made at a spot in it.
+//
+// So the spot is declared by the WRITER, like the deed and for the same reason
+// (see the DEEDS comment above): it is a fact about the story's own sentences.
+// The writer put three consecutive beats at one table; no camera and no art
+// director can move them, and asking the director to re-declare the spot would
+// be comparing two guesses at one fact.
+//
+// ── TWO NUMBERS LIVE HERE AND ONLY ONE OF THEM IS HERS ──────────────────────
+//
+// MAX_SAME_SPOT_AND_POSE = 2 is her ruling, word for word: "same spot + same
+// pose — at most two pages in the book. The cover counts." It is measured in
+// director.js, because the pose is the director's field and only arrives there.
+//
+// MAX_SAME_SPOT = 2 is MINE, and it is a proposal, not a ruling. It exists
+// because her rule, implemented exactly, would NOT have fired on the book she
+// was looking at. Measured on 0c297fe6: pages 5, 6 and 7 are all at the
+// courtyard table and their poses are sitting / reaching / leaning — three
+// different bodies — and the cover re-uses page 7, so the biggest (spot + pose)
+// group in that book is two. At the cap. Passing. The four pictures she objected
+// to would have shipped again.
+//
+// The pose is what makes the pair toothless: it is the field with twelve values
+// and it is chosen by the model that is being constrained, so it is the cheapest
+// one to vary while changing nothing a reader sees. A cap on the SPOT ALONE is
+// the smallest honest thing that catches what her eye caught. Two, because that
+// is the number she already chose for the finer rule and because twelve pages
+// across four places leaves room for it: three pages in a courtyard need two
+// spots, not twelve.
+//
+// It blocks in measureLaw4 and not in the director, and that is worth more than
+// tidiness — the cover is drawn EARLY, in parallel with the editing and before
+// the director exists, so a spot failure caught here costs nothing, and the same
+// failure caught in the director costs a cover that is already paid for.
+export const MAX_SAME_SPOT = 2;
+export const MAX_SAME_SPOT_AND_POSE = 2;
+
+// ── normalising an open field ───────────────────────────────────────────────
+// The spot is open text, like the director's mainObject, and an open field is
+// how a cap gets walked around. The notebook taught this already: "the open
+// notebook", "the closed notebook", "the notebook page" and "her notebook" are
+// four strings, one object, and a cap of three never reached.
+//
+// So the word normalisation lives HERE, in the lower file, and director.js
+// imports it rather than keeping a second copy — exactly like DEEDS. Two copies
+// of a comparison that two different gates depend on is the drift that makes one
+// of them stop measuring while still looking like a gate.
+const ARTICLE_NOISE = /^(the|a|an|his|her|their|its|this|that|one|some)\s+/i;
+export function normaliseObject(s) {
+  let t = String(s || "").toLowerCase().replace(/[^a-z\s-]/g, " ").replace(/[\s-]+/g, " ").trim();
+  while (ARTICLE_NOISE.test(t)) t = t.replace(ARTICLE_NOISE, "");
+  return t.split(" ").filter(Boolean).map(w => (w.length > 3 && w.endsWith("s") && !w.endsWith("ss") ? w.slice(0, -1) : w)).join(" ");
+}
+// Same thing if either normalised phrase contains all the words of the other.
+// Word-wise and not substring: "cat" must not match "catalogue".
+function containsAll(a, b) {
+  const A = String(a).split(" ").filter(Boolean);
+  const B = String(b).split(" ").filter(Boolean);
+  if (!A.length || !B.length) return false;
+  const [short, long] = A.length <= B.length ? [A, B] : [B, A];
+  return short.every(w => long.includes(w));
+}
+export function sameObject(a, b) { return containsAll(normaliseObject(a), normaliseObject(b)); }
+
+// A spot gets one more step than an object does: the preposition comes off the
+// front. "by the table", "at the table" and "on the table" name one point in the
+// room, and a writer that answers the same question three ways would otherwise
+// get three spots and a cap that is never reached.
+//
+// The price is stated rather than hidden, because it cuts the other way too:
+// "under the table" and "on the table" also collapse into one spot, and there is
+// a picture-book page where those are genuinely two different pictures. That
+// error blocks a legal book and buys a free rewrite; the opposite error ships
+// four pictures of one table and costs her eye and $0.70. The stricter direction
+// is the cheap one, so the stricter direction is the one taken.
+const SPOT_PREPOSITION = /^(in front of|next to|close to|out of|by|at|on|in|near|beside|behind|under|underneath|beneath|inside|outside|against|around|over|atop|across|through|along|from)\s+/i;
+export function normaliseSpot(s) {
+  let t = String(s || "").toLowerCase().replace(/[^a-z\s-]/g, " ").replace(/[\s-]+/g, " ").trim();
+  while (SPOT_PREPOSITION.test(t)) t = t.replace(SPOT_PREPOSITION, "");
+  return normaliseObject(t);
+}
+export function sameSpot(a, b) { return containsAll(normaliseSpot(a), normaliseSpot(b)); }
+
 // The count is of COUNTED characters, which is not the same as the number of
 // entries in the cast. Owner ruling 2026-12-07, after reading the first two test
 // plans: "in both books the two secondary characters are the teddy and mum. The
@@ -85,6 +235,60 @@ export const MIN_MET_IN_STORY = 1;
 export const SECOND_CAST_BY_PAGE = 5;
 
 const WOW_FRAMING = "wide establishing shot";
+
+// ── the cover, and the page it was taken from — owner item 3, 2026-12-13 ────
+// "The same moment is allowed, but in a COVER composition — a different angle
+// and distance from the page, the figures facing the reader, room for the
+// title. And the page of that same moment gets a clearly different angle."
+//
+// Why the cover's composition is declared HERE, by the writer, and not by the
+// art director: the cover is drawn EARLY, in parallel with the text editing and
+// before the director stage exists (server.js, "the cover starts HERE"). The
+// director cannot compose a picture that is already being drawn. So the writer
+// declares the cover's camera, and the director is handed it and forbidden to
+// repeat it on the page the moment came from.
+//
+// Two of ours caused the duplicate in 58ed6731 — the cover and page 8 were the
+// same drawing — and both are fixed on this side:
+//   · the writer was told to write coverMoment "exactly like an imagePrompt —
+//     action, place, props, other characters, CAMERA FRAMING". So it handed back
+//     the page, framing included. The camera is now a separate declared field
+//     and the writer is told to keep it out of the prose.
+//   · nothing asked for a cover COMPOSITION at all. Now three things are asked
+//     for, and the first of them is counted.
+//
+// The angles are a SUBSET of the director's sixteen, not a new list, because the
+// director's gate compares the page's angle against this string — two lists that
+// drift apart make that comparison vacuous while still looking like a gate. The
+// subset is asserted key-by-key AND label-by-label in
+// tools/debug/law4-cover-gate.mjs, so renaming an angle in director.js breaks a
+// test instead of silently unhooking the cover check. The list is duplicated
+// rather than imported on purpose: director.js already imports DEEDS from this
+// file, and a cycle between the two core files is a worse price than a proved
+// duplication.
+//
+// Nine of the sixteen are left out, and the reason is the same for all of them:
+// a cover is picked up off a shelf by the face on the front. An angle that puts
+// the hero behind a second figure, small in a large world, sharp behind a
+// foreground detail, or turned away cannot do that — and the reflection angle is
+// excluded twice over, because the cover prompt forbids the hero appearing more
+// than once in the frame.
+export const COVER_ANGLES = {
+  "from high above, looking down at the hero":
+    "מלמעלה, מביט מטה על הילד",
+  "from down at ground level, the camera resting on the floor":
+    "מגובה הרצפה",
+  "from below, looking up at the hero":
+    "מלמטה כלפי מעלה",
+  "from one side, the hero in three-quarter profile":
+    "מהצד, שלושת־רבעי פרופיל",
+  "on a tilted diagonal":
+    "באלכסון",
+  "from up among the branches or the high corner of the room, looking down at an angle":
+    "מלמעלה באלכסון — מהענפים או מפינת החדר",
+  "from the far end of a path, a corridor or a row, the hero coming toward the camera":
+    "מקצה השביל או המסדרון, הילד מתקדם אל המצלמה",
+};
 
 // ── the prompt block ────────────────────────────────────────────────────────
 // Appended to the wizard writer prompt. Templates are excluded by owner ruling:
@@ -121,6 +325,10 @@ function castAndPlotRules() {
 - At least ${MIN_MET_IN_STORY} of the counted characters is somebody the hero MEETS DURING THE STORY — a friend, a child at the playground, a neighbour, a shopkeeper, a grandmother she goes to visit, an animal met on the way. Mark it "metInStory": true. A grown-up who was already at home on page 0 is a legitimate counted character but does NOT satisfy this: somebody new has to enter the hero's world inside the book.
 - Every counted character has a JOB IN THE PLOT: she helps, she gets in the way, or she changes something. A character who is only there to be sweet does not belong in the book. The one the hero meets especially — if the plot would be identical without her, she is decoration.
 - Use at least ${MIN_SITUATIONS} of these six kinds of page, and label each page with the one it is: ${Object.keys(SITUATIONS).join(", ")}.
+- EVERY PAGE HAS A DIFFERENT CENTRAL DEED — what the hero is DOING in that page's own sentences. Label each page with one of these: ${Object.keys(DEEDS).join(", ")}. No deed may be the central deed of more than ${MAX_SAME_DEED} of the twelve pages. If the customer's request is a thing the child loves to do — drawing, baking, football — that may be the thread running through the book, and it still may not be the deed on more than ${MAX_SAME_DEED} pages. On the others the hero does something ELSE about it: she discovers, she runs, she shows somebody, she hides it, she is startled, she laughs, she gives it away. A book where the hero does the same thing on nine pages is nine copies of one picture, whatever the plot says is happening and however the camera moves.
+- The deed must be a thing a reader could SEE in the picture. It is the verb of the page, not the mood of the page.
+- EVERY PAGE ALSO NAMES THE EXACT POINT INSIDE ITS PLACE — "spot". A place is a room or a yard; a picture is made at a spot in it. "the kitchen" is the place, and "the table", "the window sill", "the open fridge", "the step by the back door" are spots in it. No more than ${MAX_SAME_SPOT} of the thirteen pictures may be made at the same spot, AND THE COVER IS ONE OF THE THIRTEEN: it re-uses the moment of one page, so it stands at that page's spot too. Three pages at one table plus a cover of the same table is four pictures of one table, whatever the camera does and however the plot moves — that is the exact book this rule exists to stop. If the story wants to stay in one place for three pages, move the hero inside it: she starts at the table, she goes to the window, she ends up on the floor by the door.
+- A spot is a thing in the place, not a direction onto it. "the table" is a spot; "from the other side of the table", "a close view of the table" and "above the table" are cameras, and the camera is not yours to choose.
 - The plot needs a GOAL the hero wants, a REAL OBSTACLE that genuinely stands in the way (not a worry, not a feeling — something that is actually in the road), at least one TWIST where things turn out other than expected, and an ENDING that closes what the opening opened.
 - One page has a moment of humour and one page has a moment of warmth — both shown through what somebody DOES, never through a word naming a feeling. The age-language rule above is not relaxed for them.
 - Every character who appears in a page's text must be named in that page's "characters" list. The illustrator is given each character's fixed look automatically from the cast list, so describe each one ONCE, in the cast, and never re-describe them page by page.`;
@@ -136,8 +344,10 @@ function jsonRules(s) {
   }
   and on every page:
     "place": "the id of one declared place",
+    "spot": "the exact point inside that place where this picture is made — a thing in the room, two or three words, no camera: 'the table', 'the window sill', 'the gate', 'the bottom step'. No more than ${MAX_SAME_SPOT} pictures at one spot, and the cover counts as a picture at the spot of the page it re-uses",
     "sceneChange": "what is different here from the previous page in this same place — a corner, an object, something that changed",
     "situation": "one of: ${Object.keys(SITUATIONS).join(" | ")}",
+    "deed": "one of: ${Object.keys(DEEDS).join(" | ")}" — the central thing the hero DOES on this page, no more than ${MAX_SAME_DEED} pages sharing one,
     "characters": [ "cast ids of the SECONDARY characters present on this page — never the hero" ],
     "wow": true on the single wow page and false everywhere else,
     "humour": true on the one humour page, "warmth": true on the one warmth page.
@@ -182,13 +392,110 @@ export function parsePagePlan(p) {
   const str = (v) => String(v ?? "").trim();
   return {
     place:       str(p?.place),
+    // Lower-cased but NOT normalised here. The raw words are what the owner
+    // reads on the plan and on the contact sheet, and "the window sill" is worth
+    // more to her eye than "window sill". The folding happens inside the
+    // comparison (sameSpot), where it belongs: a parser that stored the
+    // normalised form would make the report unreadable to buy nothing.
+    spot:        str(p?.spot).toLowerCase(),
     sceneChange: str(p?.sceneChange),
     situation:   str(p?.situation).toLowerCase(),
+    // Lower-cased for the same reason as `situation`: it is matched against a
+    // closed list, and "Drawing" and "drawing" must not count as two deeds.
+    deed:        str(p?.deed).toLowerCase(),
     characters:  (Array.isArray(p?.characters) ? p.characters : []).map(c => String(c ?? "").trim()).filter(Boolean),
     wow:     p?.wow === true,
     humour:  p?.humour === true,
     warmth:  p?.warmth === true,
   };
+}
+
+// ── the thirteen pictures, grouped by the point they are made at ────────────
+// One grouping routine, used by two gates: the spot cap here in law 4, and the
+// spot + pose cap in director.js. The director's needs the pose, which does not
+// exist until the director has answered, so it passes `poses` and gets the same
+// grouping one level finer. Two hand-written groupers would drift, and a gate
+// built on a drifted copy stops measuring while still looking like a gate.
+//
+// THIRTEEN, not twelve. The cover is a picture of this book and the owner said
+// so explicitly — "the cover counts". It re-uses the moment of one page, so it
+// stands where that page stands. A cover excluded from the count is how three
+// pages at a table and a cover of the same table add up to a legal three.
+//
+// Grouping is by (place, spot) and not by spot alone, because a spot is a point
+// INSIDE a place: "the table" in the kitchen and "the table" in the art room are
+// two tables. Matching them would block a book for a coincidence of vocabulary.
+export function spotGroups(story, { poses = null } = {}) {
+  const pages = story?.pages || [];
+  const groups = [];
+  const add = (index, isCover) => {
+    const p = pages[index];
+    const spot = String(p?.spot || "").trim().toLowerCase();
+    if (!spot) return;
+    const place = String(p?.place || "");
+    const pose = poses ? String(poses[index] || "") : "";
+    let g = groups.find(x => x.place === place && x.pose === pose && sameSpot(x.spot, spot));
+    if (!g) { g = { place, spot, pose, spellings: new Set(), pages: [], cover: false }; groups.push(g); }
+    g.spellings.add(spot);
+    if (isCover) g.cover = true; else g.pages.push(index);
+  };
+  pages.forEach((_, i) => add(i, false));
+  const from = story?.coverFromPage;
+  if (Number.isInteger(from) && from >= 0 && from < pages.length) add(from, true);
+  for (const g of groups) g.size = g.pages.length + (g.cover ? 1 : 0);
+  return groups;
+}
+
+// How a too-large group is reported, written once so the two gates say the same
+// sentence in the same shape. "תמונות" and not "עמודים" on purpose: the cover is
+// one of them and it is not a page.
+// The singular is spelled out rather than left as "1 תמונות", because the full
+// spread is printed on books that PASS — where most groups are of one — and a
+// report the owner reads should not be written in broken Hebrew.
+export function formatSpotGroup(g) {
+  const where = [...g.pages.map(i => `עמ' ${i}`), g.cover ? "הכריכה" : ""].filter(Boolean).join(", ");
+  const count = g.size === 1 ? "תמונה אחת" : `${g.size} תמונות`;
+  return `"${[...g.spellings].join(" / ")}" ב-"${g.place}" — ${count} (${where})`;
+}
+
+// The cover's two declared fields. Separate from parseScenePlan because they sit
+// at the top level of the story next to coverMoment, not inside the scene plan.
+//
+// coverFromPage is read strictly rather than through Number(), because Number("")
+// and Number(null) are both 0 — a legal page index. A missing declaration would
+// have become "the cover is page 0", silently and wrongly, on every book that
+// omitted the field. Only a real number or a run of digits is accepted; anything
+// else is null, and null is what the measurement reports.
+export function parseCoverPlan(data) {
+  const raw = data?.coverFromPage;
+  const n = typeof raw === "number" ? raw
+    : /^\d+$/.test(String(raw ?? "").trim()) ? Number(String(raw).trim())
+    : NaN;
+  return {
+    coverFromPage: Number.isInteger(n) ? n : null,
+    // Lower-cased for the same reason as the deed: it is matched against a closed
+    // list, and it is also compared against the director's angle for the page —
+    // "On A Tilted Diagonal" must not read as a second angle.
+    coverAngle: String(data?.coverAngle ?? "").trim().toLowerCase(),
+  };
+}
+
+// The cover's composition, as the sentence that actually reaches the illustrator.
+// Same pattern as castLookSentence below: the declaration and the sentence that
+// carries it live together, so a field cannot be declared, counted, printed on
+// the plan and then never make it into the picture. server.js splices this into
+// the cover prompt; tools/debug/law4-cover-gate.mjs asserts what it contains.
+//
+// Empty when no legal angle was declared, deliberately: the alternative is
+// inventing a camera the writer did not choose, and then the director's "page N
+// may not reuse the cover's angle" check is comparing against a guess.
+export function coverCompositionSentence(story) {
+  const ang = String(story?.coverAngle || "").trim().toLowerCase();
+  if (!(ang in COVER_ANGLES)) return "";
+  // "everyone facing the reader" is worded exactly as the director's reserved
+  // cover staging, which is forbidden on every page of the book. The two must
+  // say the same thing in the same words — asserted in the test.
+  return `The camera is ${ang}. This is the cover, so everyone facing the reader: the hero, and anyone else in the frame, look out of the picture at the child holding the book. Keep the upper third of the frame calm and uncluttered, with no head and nothing important in it, so a title can be set over it afterwards.`;
 }
 
 // ── the cast look, spliced in by code ───────────────────────────────────────
@@ -383,6 +690,77 @@ export function measureLaw4(story, { childAge, childName = "", standard, singleP
     failures.push(`סוגי סיטואציה שונים: ${distinctSituations.size} (נדרש ${MIN_SITUATIONS} מתוך 6)`);
   }
 
+  // 6b. the central deed. This is the count that answers the owner's item 1 —
+  // the complaint that the hero was drawing on nearly every page of 58ed6731
+  // while the plot, the places and the camera all varied correctly.
+  //
+  // A cap and not a distinctness rule, on purpose: the connecting thread is
+  // allowed. Three pages of drawing in a book about a child who loves to draw is
+  // the thread; eight is the book.
+  const deeds = pages.map(p => String(p.deed || "").toLowerCase());
+  const badDeed = deeds.map((v, i) => [i, v]).filter(([, v]) => !v || !(v in DEEDS));
+  if (badDeed.length) {
+    failures.push(`עמודים עם פעולה מרכזית לא מוכרת: ${badDeed.map(([i, v]) => `עמ' ${i}${v ? ` ("${v}")` : " (ריק)"}`).join(", ")}`);
+  }
+  const deedPages = new Map();
+  deeds.forEach((v, i) => {
+    if (!(v in DEEDS)) return;
+    if (!deedPages.has(v)) deedPages.set(v, []);
+    deedPages.get(v).push(i);
+  });
+  for (const [deed, on] of deedPages) {
+    if (on.length > MAX_SAME_DEED) {
+      failures.push(`הפעולה "${DEEDS[deed]}" (${deed}) היא הפעולה המרכזית ב-${on.length} עמודים — ${on.map(i => `עמ' ${i}`).join(", ")} (מקסימום ${MAX_SAME_DEED})`);
+    }
+  }
+
+  // 6b-II. the exact point inside the place — owner item 1, 2026-12-14.
+  //
+  // The cap she could not get from `place`: the courtyard legally held three
+  // pages of 0c297fe6 and all three were at the same table, with the cover
+  // making a fourth picture of it. Counted over THIRTEEN pictures, because the
+  // cover is one and she said so.
+  //
+  // The number is a proposal and not her ruling — see MAX_SAME_SPOT above for
+  // what is hers and what is mine, and why her own rule would not have fired
+  // here. One constant to move if two is wrong.
+  const noSpot = pages.map((p, i) => [i, String(p.spot || "").trim()]).filter(([, v]) => !v).map(([i]) => i);
+  if (noSpot.length) {
+    failures.push(`עמודים בלי נקודה מדויקת בתוך המקום: ${noSpot.map(i => `עמ' ${i}`).join(", ")}`);
+  }
+  const groupsBySpot = spotGroups(story);
+  const overSpot = groupsBySpot.filter(g => g.size > MAX_SAME_SPOT);
+  if (overSpot.length) {
+    failures.push(`אותה נקודה ביותר מ-${MAX_SAME_SPOT} תמונות (הכריכה נספרת): ${overSpot.map(formatSpotGroup).join("; ")}`);
+  }
+
+  // 6c. the cover's own declarations — owner item 3. Three counts, and they are
+  // all three "was it declared, and is it in the list": whether the cover is
+  // BEAUTIFUL is the owner's eye on the sheet, and whether the page reads as a
+  // different picture of the same moment is counted later, in the director.
+  //
+  // It blocks here rather than in the director for one reason that is a fact
+  // about the order things happen in: the cover is drawn right after this gate
+  // passes, and the director runs after that. A cover with no declared camera
+  // caught in the director is a cover that was already paid for.
+  //
+  // On a RESUME run of a book written before 2026-12-13 these three will report
+  // as missing, because they were. Deliberately not special-cased: the only two
+  // call sites a resume reaches are report-only, no cover is redrawn there, and
+  // the line is true. A "skip the cover checks if the book looks old" branch
+  // would be a shim that silences a real statement about a real book.
+  if (!String(story?.coverMoment || "").trim()) {
+    failures.push(`לא הוכרז רגע כריכה (coverMoment)`);
+  }
+  const coverFrom = story?.coverFromPage;
+  if (!Number.isInteger(coverFrom) || coverFrom < 0 || coverFrom >= pages.length) {
+    failures.push(`הכריכה לא הצביעה על עמוד: coverFromPage=${coverFrom === null || coverFrom === undefined ? "חסר" : coverFrom} (נדרש מספר שלם 0–${Math.max(pages.length - 1, 0)})`);
+  }
+  const coverAngle = String(story?.coverAngle || "").trim().toLowerCase();
+  if (!(coverAngle in COVER_ANGLES)) {
+    failures.push(`זווית הכריכה אינה מהרשימה הסגורה: ${coverAngle ? `"${coverAngle}"` : "חסרה"} (${Object.keys(COVER_ANGLES).length} זוויות מותרות לכריכה)`);
+  }
+
   // 7. the wow page. Both halves are counts: the flag, and the framing the flag
   // claims. "Breathtaking" is not measurable and is not measured — what is
   // measured is that exactly one page was nominated and that it is a wide shot.
@@ -435,6 +813,21 @@ export function measureLaw4(story, { childAge, childName = "", standard, singleP
       companions: companions.length,
       met: met.length,
       situations: distinctSituations.size,
+      // Every declared deed with the pages it is on, so a report or a sheet can
+      // show the spread without recomputing it. The owner's rule that an
+      // invisible count measures nothing applies here too: the cap above blocks,
+      // and this makes the distribution readable even on a book that passed.
+      deeds: Object.fromEntries([...deedPages].map(([d, on]) => [d, on])),
+      worstDeed: [...deedPages].reduce((a, b) => (b[1].length > a[1].length ? b : a), ["", []])[1].length,
+      // The spot spread, same reasoning as the deeds above: the cap blocks, and
+      // this makes the distribution readable on a book that passed. A group of
+      // exactly two is legal and is still the thing her eye should land on.
+      spots: groupsBySpot.length,
+      worstSpot: groupsBySpot.reduce((a, g) => Math.max(a, g.size), 0),
+      // The cover's declarations, carried so a report or a sheet can show what
+      // the cover was composed as without re-reading the story.
+      coverFromPage: Number.isInteger(coverFrom) ? coverFrom : null,
+      coverAngle: coverAngle in COVER_ANGLES ? coverAngle : "",
       wowPages: wow.length,
     },
   };
@@ -488,18 +881,65 @@ export function formatPlan(story, measurement) {
   L.push(`  תפנית: ${plan.plot?.twist || "—"}`);
   L.push(`  סוף:   ${plan.plot?.ending || "—"}`);
   L.push("");
+  // The deed spread, as a block rather than only as a column, because the thing
+  // that failed in 58ed6731 is a DISTRIBUTION and a column of twelve rows does
+  // not show one. Printed whether the gate passed or not.
+  const deedSpread = new Map();
+  pages.forEach((p, i) => {
+    const d = String(p.deed || "").toLowerCase();
+    if (!d) return;
+    if (!deedSpread.has(d)) deedSpread.set(d, []);
+    deedSpread.get(d).push(i);
+  });
+  if (deedSpread.size) {
+    L.push(`פעולות מרכזיות (${deedSpread.size} שונות, מקסימום ${MAX_SAME_DEED} עמודים לפעולה):`);
+    for (const [d, on] of [...deedSpread].sort((a, b) => b[1].length - a[1].length)) {
+      L.push(`  ${(DEEDS[d] || d).padEnd(16)} ${on.length} עמודים — ${on.map(i => `עמ' ${i}`).join(", ")}${on.length > MAX_SAME_DEED ? "  ← מעל התקרה" : ""}`);
+    }
+    L.push("");
+  }
+  // The spot spread, printed for the same reason the deed spread is: what failed
+  // on 0c297fe6 is a DISTRIBUTION over thirteen pictures, and a column of twelve
+  // rows cannot show one. Printed whether the gate passed or not, and sorted
+  // biggest first, because the biggest group is the one her eye is being asked
+  // about. The cover appears in it by name.
+  const spotSpread = spotGroups(story).sort((a, b) => b.size - a.size);
+  if (spotSpread.length) {
+    L.push(`נקודות מדויקות (${spotSpread.length} שונות, מקסימום ${MAX_SAME_SPOT} תמונות לנקודה, הכריכה נספרת):`);
+    for (const g of spotSpread) {
+      L.push(`  ${formatSpotGroup(g)}${g.size > MAX_SAME_SPOT ? "  ← מעל התקרה" : ""}`);
+    }
+    L.push("");
+  }
+  // The cover, printed with the page it re-uses — because the duplicate that
+  // started this work (cover ↔ page 8 of 58ed6731) was a PAIR, and a plan that
+  // shows the cover alone cannot show a pair. The composition sentence is
+  // printed verbatim: it is the string the illustrator is actually sent, not a
+  // description of it.
+  const cFrom = story?.coverFromPage;
+  const cAng = String(story?.coverAngle || "").trim().toLowerCase();
+  L.push(`הכריכה — אותו רגע, קומפוזיציה אחרת:`);
+  L.push(`  הרגע:  ${story?.coverMoment || "— חסר"}`);
+  L.push(`  העמוד: ${Number.isInteger(cFrom) ? `עמ' ${cFrom}` : "— לא הוכרז"}`);
+  L.push(`  זווית: ${COVER_ANGLES[cAng] || (cAng ? `${cAng} ← לא ברשימת זוויות הכריכה` : "— חסרה")}`);
+  const cSent = coverCompositionSentence(story);
+  L.push(`  מה נשלח לאיור: ${cSent || "— כלום, אין זווית חוקית"}`);
+  L.push("");
   L.push(`העמודים:`);
   for (const [i, p] of pages.entries()) {
-    const flags = [p.wow && "וואו", p.humour && "הומור", p.warmth && "חום"].filter(Boolean).join("+");
+    const flags = [p.wow && "וואו", p.humour && "הומור", p.warmth && "חום",
+                   Number.isInteger(cFrom) && i === cFrom && "הרגע של הכריכה"].filter(Boolean).join("+");
     L.push(`  עמ' ${String(i).padStart(2)} | ${placeName(p.place).padEnd(18)} | ${
       (SITUATIONS[String(p.situation || "").toLowerCase()] || p.situation || "—").padEnd(12)} | ${
+      (DEEDS[String(p.deed || "").toLowerCase()] || p.deed || "—").padEnd(14)} | ${
       (p.characters || []).map(castName).join(", ") || "—"}${flags ? `  [${flags}]` : ""}`);
+    L.push(`         נקודה: ${p.spot || "— חסרה"}`);
     if (p.sceneChange) L.push(`         מה השתנה: ${p.sceneChange}`);
   }
   if (measurement) {
     L.push("");
     L.push(measurement.blocking
-      ? `שער חוק 4: עובר — ${measurement.counts.places} מקומות, רצף ${measurement.counts.worstRun}, ${measurement.counts.cast} דמויות נספרות (מהן ${measurement.counts.met} שנפגשות בסיפור) + ${measurement.counts.companions} מלווים, ${measurement.counts.situations} סוגי סיטואציה`
+      ? `שער חוק 4: עובר — ${measurement.counts.places} מקומות, ${measurement.counts.spots} נקודות מדויקות (הגדולה: ${measurement.counts.worstSpot} תמונות), רצף ${measurement.counts.worstRun}, ${measurement.counts.cast} דמויות נספרות (מהן ${measurement.counts.met} שנפגשות בסיפור) + ${measurement.counts.companions} מלווים, ${measurement.counts.situations} סוגי סיטואציה, ${Object.keys(measurement.counts.deeds || {}).length} פעולות מרכזיות שונות (הגדולה: ${measurement.counts.worstDeed}), כריכה מעמ' ${measurement.counts.coverFromPage}`
       : `שער חוק 4: נכשל — ${measurement.failures.length} כשלים:`);
     for (const f of measurement.failures) L.push(`  ✗ ${f}`);
   }
