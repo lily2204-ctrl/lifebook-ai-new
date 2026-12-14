@@ -211,18 +211,54 @@ async function draw() {
     const r = await api("GET", `/api/books/${bookId}`);
     const b = r.json.book;
     const n = (b.fullImages || []).filter(Boolean).length;
-    const status = b?.generatedBook?.generationStatus;
     if (b.coverImage) mark("cover");
     if (n >= 2) mark("two");
     if (i % 10 === 0) console.log(`  +${secs(t0)}ש — ${b.coverImage ? "שער ✓" : "שער —"} · ${n}/12 עמודים`);
-    if (status === "complete" || status === "failed") {
-      mark("done");
-      console.log(`\nסטטוס: ${status} · איורים: ${n}/12 + ${b.coverImage ? "שער" : "בלי שער"}`);
-      console.log(`\nזמנים — מה ההורה רואה ומתי:`);
+    // The pipeline STOPS here, by design: cover + pages 0 and 1 are drawn, the
+    // other ten wait for the webhook. So the end of this stage is the preview,
+    // not the book. Waiting for generationStatus="complete" here was wrong — it
+    // can never arrive on an unpaid book, and the stage could only ever have
+    // ended in the 15-minute timeout with three illustrations already paid for.
+    if (seen.cover && seen.two) {
+      console.log(`\nהתצוגה המקדימה מוכנה — 3 איורים, ~0.16$.`);
       console.log(`  כריכה:       ${both(seen.cover)}`);
       console.log(`  שני עמודים:  ${both(seen.two)}`);
-      console.log(`  ספר מלא:     ${both(seen.done)}`);
-      console.log(`\n(שעון "מהלחיצה" כולל את כתיבת הסיפור והעורך, שרצו בשלב plan.)`);
+      console.log(`\nעשרת העמודים הנותרים מחכים לתשלום. להמשיך: final-check.mjs rest`);
+      return;
+    }
+  }
+  throw new Error("התצוגה המקדימה לא הסתיימה תוך 15 דקות");
+}
+
+// ── rest ────────────────────────────────────────────────────────────────────
+// What the webhook does, without the webhook: unlock the book and let
+// resumeAfterPayment() draw the ten pages the preview left. Separate from
+// `draw` because the product is separate — the parent sees a cover and two
+// pages BEFORE she pays and the rest after, and one stage that measured both
+// as a single wait would report a number no customer ever experiences.
+async function rest() {
+  const bookId = recallId();
+  const r0 = await api("GET", `/api/books/${bookId}`);
+  const b0 = r0.json.book;
+  const have = (b0.fullImages || []).filter(Boolean).length;
+  if (!b0.coverImage || have < 2) throw new Error(`אין תצוגה מקדימה (שער ${b0.coverImage ? "✓" : "✗"}, ${have} עמודים) — הרץ קודם draw`);
+  if (have >= 12) throw new Error("הספר כבר שלם");
+
+  const t0 = Date.now();
+  const u = await api("POST", `/api/books/${bookId}/unlock`, {});
+  if (!u.ok) throw new Error(`unlock failed: ${JSON.stringify(u.json)}`);
+  console.log(`שוחרר. ${12 - have} עמודים נותרו, ~${((12 - have) * 0.055).toFixed(2)}$.`);
+
+  for (let i = 0; i < 450; i++) {
+    await sleep(2000);
+    const r = await api("GET", `/api/books/${bookId}`);
+    const b = r.json.book;
+    const n = (b.fullImages || []).filter(Boolean).length;
+    const status = b?.generatedBook?.generationStatus;
+    if (i % 10 === 0) console.log(`  +${secs(t0)}ש — ${n}/12 עמודים`);
+    if (n >= 12 || status === "complete" || status === "failed") {
+      console.log(`\nסטטוס: ${status || "—"} · איורים: ${n}/12 + ${b.coverImage ? "שער" : "בלי שער"}`);
+      console.log(`ספר מלא: +${secs(t0)}ש מרגע התשלום`);
       return;
     }
   }
@@ -230,6 +266,6 @@ async function draw() {
 }
 
 const cmd = process.argv[2];
-const run = { photo, plan, text, draw }[cmd];
-if (!run) { console.error("usage: final-check.mjs photo|plan|text|draw [bookId]"); process.exit(1); }
+const run = { photo, plan, text, draw, rest }[cmd];
+if (!run) { console.error("usage: final-check.mjs photo|plan|text|draw|rest [bookId]"); process.exit(1); }
 run().catch(e => { console.error(`\n✗ ${e.message}`); process.exit(1); });
