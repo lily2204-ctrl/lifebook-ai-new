@@ -966,14 +966,62 @@ async function alertOwnerBookFailed(bookId, childName, missing, reason) {
   const ownerEmail = process.env.ADMIN_EMAIL;
   if (!process.env.RESEND_API_KEY || !ownerEmail) return;
   try {
-    await resend.emails.send({
+    // Resend resolves with { error } instead of throwing — checked, or this
+    // alert mail silently "succeeds" on a 401 (proved live 2026-12-14).
+    const { error: sendErr } = await resend.emails.send({
       from: "Lifebook <lifebooks@lifebooksil.com>",
       to: ownerEmail,
       subject: `❌ ספר נכשל — חסרים איורים — ${childName || bookId.substring(0, 8)}`,
       text: `הפקת הספר נכשלה. חסרים איורים, ולכן הספר לא נשלח ללקוחה.\n\n${lines.join("\n")}\n`,
     });
+    if (sendErr) throw new Error(`Resend rejected the send: ${sendErr.message}`);
   } catch (err) {
     console.error(`alertOwnerBookFailed [${bookId}]: owner email failed: ${err.message}`);
+  }
+}
+
+// Owner ruling 2026-12-14 (fix 2d): "מייל שלא נשלח ללקוחה — התראה אליי. לקוחה
+// ששילמה חייבת לקבל את הקישור." The book-ready email deliberately never throws
+// (an email failure must not fail a finished book), which until now meant the
+// failure was one console.error line and nothing else — a paid customer with a
+// complete book and no link, and no one told. This alert is called from INSIDE
+// sendBookReadyEmail on both of its silent paths (no address recorded; Resend
+// send failed), so every call site is covered by one choke point. The log block
+// is the guarantee; the owner mail is best-effort — if Resend itself is down it
+// will fail for the owner too, and the log block is what remains. The alert
+// carries the delivery link so the owner can forward it to the customer by hand.
+async function alertOwnerEmailNotDelivered(book, reason) {
+  const appUrl = process.env.APP_URL || "https://app.lifebooksil.com";
+  const lines = [
+    `bookId      ${book.bookId}`,
+    `child       ${book.childName || "(unknown)"}`,
+    `customer    ${book.customerEmail || "(NO ADDRESS RECORDED)"}`,
+    `paid        ${book.purchaseUnlocked ? "yes — the customer is owed this link" : (book.paymentStatus || "unknown")}`,
+    `reason      ${reason}`,
+    `time        ${new Date().toISOString()}`,
+    `the link    ${appUrl}/delivery.html?bookId=${book.bookId}`,
+    `resend via  POST /api/books/${book.bookId}/resend-email`,
+  ];
+  console.error(
+    `\n${"!".repeat(72)}\n` +
+    `!!  BOOK-READY EMAIL NOT DELIVERED — the book is ready, the customer has no link\n` +
+    lines.map(l => `!!  ${l}`).join("\n") +
+    `\n${"!".repeat(72)}\n`
+  );
+  const ownerEmail = process.env.ADMIN_EMAIL;
+  if (!process.env.RESEND_API_KEY || !ownerEmail) return;
+  try {
+    // Same Resend { error } check as everywhere in this chain — without it the
+    // owner mail "succeeds" on a 401 and the alert claim is hollow.
+    const { error: sendErr } = await resend.emails.send({
+      from: "Lifebook <lifebooks@lifebooksil.com>",
+      to: ownerEmail,
+      subject: `⚠️ מייל "הספר מוכן" לא נשלח ללקוחה — ${book.childName || book.bookId.substring(0, 8)}`,
+      text: `הספר מוכן אבל הלקוחה לא קיבלה את הקישור. אפשר להעביר לה אותו ידנית.\n\n${lines.join("\n")}\n`,
+    });
+    if (sendErr) throw new Error(`Resend rejected the send: ${sendErr.message}`);
+  } catch (err) {
+    console.error(`alertOwnerEmailNotDelivered [${book.bookId}]: owner email failed too: ${err.message} — the log block above is the record`);
   }
 }
 
@@ -1641,7 +1689,12 @@ async function sendPrintSentToPressEmail(book, orderRefs = {}) {
 
 // ─── Email: Book ready (sent only after ALL images are generated) ─────────────
 async function sendBookReadyEmail(book) {
-  if (!book.customerEmail) return;
+  if (!book.customerEmail) {
+    // Silent path 1 (fix 2d): a paid book with no recorded address used to
+    // return with no trace at all. The owner is the only one who can bridge it.
+    await alertOwnerEmailNotDelivered(book, "no customer email recorded on the book — nothing was sent");
+    return;
+  }
 
   const appUrl    = process.env.APP_URL || "https://app.lifebooksil.com";
   const bookTitle = book.generatedBook?.title    || "Your Magical Storybook";
@@ -1652,7 +1705,12 @@ async function sendBookReadyEmail(book) {
   const lang = book.language || "he";
 
   try {
-    await resend.emails.send({
+    // The Resend SDK does NOT throw on an API error — it resolves with
+    // { data, error }. Proved live 2026-12-14: with a broken key this function
+    // logged "Book ready email sent" while Resend returned
+    // {"error":{"statusCode":401}}. So the returned error must be checked, or
+    // the alert below can never fire for an API-level failure.
+    const { error: sendErr } = await resend.emails.send({
       from: "Lifebook <lifebooks@lifebooksil.com>",
       to:   book.customerEmail,
       subject: lang === "en"
@@ -1817,10 +1875,14 @@ async function sendBookReadyEmail(book) {
 </html>
       `.trim()
     });
+    if (sendErr) throw new Error(`Resend rejected the send: ${sendErr.message} (${sendErr.name || sendErr.statusCode || "no code"})`);
     console.log("Book ready email sent to:", book.customerEmail);
   } catch(err) {
+    // Silent path 2 (fix 2d): still doesn't throw — an email failure must not
+    // fail a finished book — but it is no longer one log line. The owner is
+    // alerted with the link so the customer can be reached by hand.
     console.error("Failed to send book ready email:", err.message);
-    // Don't throw — email failure should not break the book generation
+    await alertOwnerEmailNotDelivered(book, `Resend send failed: ${err.message}`);
   }
 }
 
@@ -2653,6 +2715,27 @@ async function runBookGeneration(bookId, opts = {}) {
       const book = await getBook(bookId);
       if (!book) { console.error("generate-full: book not found", bookId); return; }
 
+      // ── The resume refusal ─────────────────────────────────────────────────
+      // Owner ruling 2026-12-14. A book stopped by a quality gate carries its
+      // story in the DB and empty page slots — exactly the shape a legitimate
+      // resume run looks for. So before this ruling, every resume route
+      // (payment webhooks, manual unlock, final-check draw, a plain re-POST)
+      // would skip STEP 2, skip both gates with it, and illustrate the very
+      // story the gate refused. A stop that can be walked around is not a stop.
+      //
+      // Refused HERE, at the single entry everything funnels through, rather
+      // than in each caller. `dumpPromptsOnly` stays allowed: it returns before
+      // any model call and spends nothing — it is how a blocked book gets
+      // inspected. The way forward for a blocked book is a rewritten story,
+      // not a resume: clear generatedBook deliberately, or make a new book.
+      // The throw carries qualityGate so the catch below keeps the status as
+      // blocked_by_quality_gate instead of downgrading it to plain "failed".
+      if (book.generatedBook?.generationStatus === "blocked_by_quality_gate" && !opts.dumpPromptsOnly) {
+        const e = new Error(`REFUSED to resume: this book was stopped by a quality gate (${book.generatedBook.qualityGate || "unrecorded gate"}) and its story must be rewritten, not illustrated. Clear generatedBook deliberately or create a new book.`);
+        e.qualityGate = book.generatedBook.qualityGate || "resume refusal";
+        throw e;
+      }
+
       console.log(`generate-full [${bookId}]: START — child: ${book.childName}, style: ${book.illustrationStyle}`);
 
       const childName         = book.childName         || "The Child";
@@ -2725,13 +2808,16 @@ async function runBookGeneration(bookId, opts = {}) {
       // made for this book — a template book, or a re-run where STEP 2 is
       // skipped because the story already exists.
       let variety = null;
-      // Law 3's final verdict, declared out here on purpose. STEP 2's own catch
-      // (search "STEP 2 FAILED") replaces the story with an ENGLISH PLACEHOLDER
-      // book and carries on to illustrate it, so a `throw` raised inside the
-      // law-3 ladder would be swallowed there and turn a blocked book into
-      // twelve paid illustrations of "Page 1 of X's magical adventure". The
-      // ladder therefore records the reason here and the stop happens after
-      // that catch, before STEP 3.
+      // Law 3's final verdict, declared out here on purpose. A `throw` raised
+      // inside the law-3 ladder would stop the book BEFORE the story is saved
+      // at "STEP 2 done" — and a blocked story that cannot be read is a stop
+      // nobody can learn from. The ladder therefore records the reason here,
+      // the story and both plans get saved, and the stop happens after the
+      // STEP 2 block, before STEP 3 spends anything.
+      // (The original reason for this placement — STEP 2's catch used to
+      // swallow throws into an English placeholder book — is gone: that
+      // placeholder was deleted by owner ruling 2026-12-14 and the catch now
+      // rethrows. The placement stays for the reason above.)
       let law3Blocked = null;
       // The art director's verdict, declared out here for exactly the same
       // reason and stopped at exactly the same line — owner ruling 2026-12-14:
@@ -3324,10 +3410,22 @@ async function runBookGeneration(bookId, opts = {}) {
                 console.log(`generate-full [${bookId}]: law 4 after editing — ${afterEdit.blocking ? "PASS" : `still ${afterEdit.failures.length} failure(s): ${afterEdit.failures.join("; ")}`} (report only at this stage)`);
               }
             } catch (editErr) {
-              // The story already exists and is already good enough to ship.
-              // Losing the polish is a quality regression; losing the book is a
-              // failed order. So this catch keeps the unedited story.
-              console.error(`generate-full [${bookId}]: ⚠️ STEP 2b editing FAILED — ${editErr.message} — shipping the unedited story`);
+              // Owner ruling 2026-12-14: "מותר להמשיך עם הסיפור הלא ערוך רק אם
+              // הוא עבר את חוק 3 לפני העריכה. אחרת — עצירה. ובכל מקרה נרשם
+              // בכלי המעקב."
+              //
+              // The first half is enforced two blocks below, not here: rung 3
+              // sits OUTSIDE this catch and measures whatever story is about to
+              // ship — on this path, the unedited one — and sets law3Blocked if
+              // it fails, which stops the book before a single illustration.
+              // So "continue only if the unedited story passes law 3" is the
+              // structure, not a promise. What this catch itself does is keep
+              // the unedited story AND write the record: law3Record.ladder says
+              // "editing threw" (written at rung 3), and editorFailed below
+              // survives into generated_book so the monitoring tool shows the
+              // book shipped unpolished even when law 3 then passes.
+              console.error(`generate-full [${bookId}]: ⚠️ STEP 2b editing FAILED — ${editErr.message} — the unedited story continues ONLY if it passes law 3 at rung 3 below`);
+              generatedBook = { ...generatedBook, editorFailed: { reason: editErr.message, at: new Date().toISOString() } };
             }
 
             // Rung 3, and the reason it sits OUTSIDE the catch above: that catch
@@ -3416,6 +3514,9 @@ async function runBookGeneration(bookId, opts = {}) {
                 const plan = formatDirection(generatedBook, direction, dm);
                 console.log(`\n${"=".repeat(78)}\nתוכנית הבמאי האמנותי — ספר ${bookId}\n${"=".repeat(78)}\n${plan}\n${"=".repeat(78)}\n`);
                 if (restored.length) console.warn(`generate-full [${bookId}]: STEP 2c — characters the code put back on the page because the words name them: ${restored.join(", ")}`);
+                // Owner ruling 2026-12-14: the plan files PROTECT NOTHING. They
+                // are paper for her eye after the fact; the enforcement is the
+                // gate above, and a failed write here costs nothing but paper.
                 try {
                   const out = path.join(__dirname, "tools", "debug", `director-plan-${bookId.slice(0, 8)}-${new Date().toISOString().replace(/[:.]/g, "-")}.txt`);
                   fs.writeFileSync(out, plan, "utf8");
@@ -3446,9 +3547,11 @@ async function runBookGeneration(bookId, opts = {}) {
           console.log(`generate-full [${bookId}]: STEP 2 done — ${generatedBook.pages.length} pages`);
           console.log(`generate-full [${bookId}]: STEP 2 imagePrompts —`, JSON.stringify(generatedBook.pages.map((p, i) => ({ i, imagePrompt: p.imagePrompt }))));
 
-          // Scene + framing gate. Reports only — it never blocks, retries, or
-          // changes a customer's book. A FAIL here is a signal to the owner that
-          // the writer drifted back to one template for twelve pages.
+          // Scene plan + framing gate. Reports only — PROTECTS NOTHING (owner
+          // ruling 2026-12-14: left as-is on purpose, with that stated). It
+          // never blocks, retries, or changes a customer's book. A FAIL here is
+          // a signal to the owner that the writer drifted back to one template
+          // for twelve pages — a question for her eye, not a verdict.
           // The scene plan, in full, before a single illustration is paid for —
           // owner ruling 2026-12-07. Printed to the log AND written to the debug
           // folder, because a plan she has to go hunting for in a log is a plan
@@ -3476,20 +3579,36 @@ async function runBookGeneration(bookId, opts = {}) {
             console.log(`generate-full [${bookId}]:\n${formatVariety(measureVariety(generatedBook, variety))}`);
           }
 
+          // Despite the word GATE in its log line, this PROTECTS NOTHING — it
+          // counts framings and word overlap, prints, and the run continues
+          // identically on PASS and on FAIL (owner ruling 2026-12-14: stays
+          // display-only, stated out loud).
           const promptCheck = scoreImagePrompts(generatedBook.pages);
           console.log(`generate-full [${bookId}]: GATE prompts ${promptCheck.honoured ? "PASS" : "FAIL"} — framings ${JSON.stringify(promptCheck.counts)}, worst overlap ${(promptCheck.worstOverlap * 100).toFixed(0)}%`);
           promptCheck.reasons.forEach(r => console.warn(`generate-full [${bookId}]: GATE prompts — ${r}`));
         } catch (err) {
-          console.error(`generate-full [${bookId}]: STEP 2 FAILED — ${err.message}`);
-          const fallbackBook = {
-            title: `${childName}'s Magical Adventure`,
-            subtitle: "A story where you are the hero",
-            pages: Array.from({length: 12}, (_, i) => ({
-              text: `Page ${i+1} of ${childName}'s magical adventure.`,
-              imagePrompt: `A young child in a magical storybook adventure, page ${i+1}, warm illustrated style.`
-            }))
-          };
-          await updateBookField(bookId, { generatedBook: fallbackBook });
+          // The English placeholder that used to be built here is DELETED —
+          // owner ruling 2026-12-14: "ספר הדמה באנגלית: למחוק לגמרי. כשל בשלב 2
+          // = עצירה רועשת, סטטוס נכשל, התראה אליי."
+          //
+          // What it did, on the record: any throw inside STEP 2 was answered
+          // with a 12-page English book ("${childName}'s Magical Adventure",
+          // "Page N of ...") written to the DB with updateBookField, and the
+          // run carried on to ILLUSTRATE it and report success. Proved in
+          // production: two of Milan's books (3511779d, 6d912a62, both
+          // 2026-12-01) carry exactly that text — the English preview the owner
+          // saw. Worse, because this catch sits AFTER the story save at "STEP 2
+          // done", a throw in the gates that follow the save (measureLaw4,
+          // formatPlan, scoreImagePrompts) overwrote a GOOD saved story with
+          // the placeholder before illustrating it.
+          //
+          // Now the throw travels to the outer FATAL catch, which is already
+          // loud in all three required ways: generationStatus=failed,
+          // setGenStage(failed), alertOwnerBookFailed. The story saved at
+          // "STEP 2 done" — if the throw came after it — stays in the DB,
+          // readable, never overwritten.
+          console.error(`generate-full [${bookId}]: STEP 2 FAILED — ${err.message} — the book STOPS (no placeholder, nothing overwritten)`);
+          throw err;
         }
       } else {
         // ── Resume run: law 4 has to be recovered, not assumed absent ───────
@@ -3534,7 +3653,15 @@ async function runBookGeneration(bookId, opts = {}) {
       // read; what does not happen is a single illustration call. The outer
       // catch turns this into generationStatus=failed plus the owner alert.
       if (law3Blocked) {
-        throw new Error(`law 3 BLOCKING failure after the full ladder (extra editor round + pre-edit fallback) — ${law3Blocked}`);
+        // `qualityGate` rides on the error so the outer catch can tell a book
+        // STOPPED BY A GATE from a book that crashed. The two get different
+        // statuses because they have different futures: a crashed book may be
+        // resumed as-is; a gate-stopped book must NOT be — its story is the
+        // thing that failed, and illustrating it unchanged just pays for the
+        // failure. Owner ruling 2026-12-14 ("מעקף ההמשך").
+        const e = new Error(`law 3 BLOCKING failure after the full ladder (extra editor round + pre-edit fallback) — ${law3Blocked}`);
+        e.qualityGate = "law 3";
+        throw e;
       }
 
       // The art director's stop, in the same place and for the same reason —
@@ -3553,7 +3680,9 @@ async function runBookGeneration(bookId, opts = {}) {
       // the one worth naming: a director gate on a story that breaks law 3 is a
       // measurement of a book that was never going to ship anyway.
       if (directorBlocked) {
-        throw new Error(`art director BLOCKING failure after the retry — ${directorBlocked}`);
+        const e = new Error(`art director BLOCKING failure after the retry — ${directorBlocked}`);
+        e.qualityGate = "art director";
+        throw e;
       }
 
       // ── The plans gate ─────────────────────────────────────────────────────
@@ -4127,12 +4256,23 @@ async function runBookGeneration(bookId, opts = {}) {
       // A throw anywhere above — a missing reference photo, a dead story step —
       // is also a failed book, and must be as loud as a missing illustration.
       // Otherwise the only trace is one line in a log nobody is watching.
+      //
+      // Two statuses, not one, because they ask for opposite treatment on
+      // resume (owner ruling 2026-12-14). "failed" = the machinery broke; the
+      // saved story (if any) is innocent and a resume may illustrate it.
+      // "blocked_by_quality_gate" = a gate measured the saved story and said
+      // NO; a resume would illustrate the very thing that was refused, so the
+      // entry check at the top of this function turns it away. A plain string
+      // match on err.message would rot the first time someone rewords an error,
+      // so the verdict travels as a property set where the gate throws.
+      const status = err.qualityGate ? "blocked_by_quality_gate" : "failed";
       console.error(`generate-full [${bookId}]: FATAL ERROR — ${err.message}`, err.stack?.split('\n')[1] || '');
       setGenStage(bookId, "failed", err.message);
       try {
         const sofar = await getBookLight(bookId);
         await setGenerationStatus(bookId, sofar?.generatedBook, {
-          generationStatus: "failed",
+          generationStatus: status,
+          ...(err.qualityGate ? { qualityGate: err.qualityGate } : {}),
           failedPages: [],
           generationFailedAt: new Date().toISOString(),
         });
