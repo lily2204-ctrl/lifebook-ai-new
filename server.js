@@ -1244,7 +1244,10 @@ async function sendPaymentConfirmationEmail(book) {
   const lang      = book.language || "he";
 
   try {
-    await resend.emails.send({
+    // Resend resolves with { error } instead of throwing (proved live
+    // 2026-12-14) — without this check the catch below is dead code and the
+    // success log lies.
+    const { error: sendErr } = await resend.emails.send({
       from:    "Lifebook <lifebooks@lifebooksil.com>",
       to:      book.customerEmail,
       subject: lang === "en"
@@ -1394,6 +1397,7 @@ async function sendPaymentConfirmationEmail(book) {
 </html>
       `.trim()
     });
+    if (sendErr) throw new Error(`Resend rejected the send: ${sendErr.message} (${sendErr.name || sendErr.statusCode || "no code"})`);
     console.log("Payment confirmation email sent to:", book.customerEmail);
   } catch(err) {
     console.error("Failed to send payment confirmation email:", err.message);
@@ -1416,7 +1420,9 @@ async function sendPrintOrderConfirmationEmail(book) {
   const lang      = book.language || "he";
 
   try {
-    await resend.emails.send({
+    // Resend resolves with { error } instead of throwing (proved live
+    // 2026-12-14) — without this check the catch below is dead code.
+    const { error: sendErr } = await resend.emails.send({
       from:    "Lifebook <lifebooks@lifebooksil.com>",
       to:      book.customerEmail,
       subject: lang === "en"
@@ -1524,6 +1530,7 @@ async function sendPrintOrderConfirmationEmail(book) {
 </html>
       `.trim()
     });
+    if (sendErr) throw new Error(`Resend rejected the send: ${sendErr.message} (${sendErr.name || sendErr.statusCode || "no code"})`);
     console.log("Printed-order confirmation email sent to:", book.customerEmail);
   } catch(err) {
     console.error("Failed to send printed-order confirmation email:", err.message);
@@ -1565,7 +1572,9 @@ async function sendPrintSentToPressEmail(book, orderRefs = {}) {
   ].filter(Boolean).join("<br/>");
 
   try {
-    await resend.emails.send({
+    // Resend resolves with { error } instead of throwing (proved live
+    // 2026-12-14) — without this check the catch below is dead code.
+    const { error: sendErr } = await resend.emails.send({
       from:    "Lifebook <lifebooks@lifebooksil.com>",
       to:      book.customerEmail,
       subject: lang === "en"
@@ -1681,6 +1690,7 @@ async function sendPrintSentToPressEmail(book, orderRefs = {}) {
 </html>
       `.trim()
     });
+    if (sendErr) throw new Error(`Resend rejected the send: ${sendErr.message} (${sendErr.name || sendErr.statusCode || "no code"})`);
     console.log("Sent-to-press email sent to:", book.customerEmail);
   } catch(err) {
     console.error("Failed to send sent-to-press email:", err.message);
@@ -4597,7 +4607,10 @@ app.post("/api/contact", async (req, res) => {
     const adminEmail = process.env.ADMIN_EMAIL || "onlinelifebooks@gmail.com";
 
     // ── Notify admin ──────────────────────────────────────────────────────────
-    await resend.emails.send({
+    // Resend resolves with { error } instead of throwing (proved live
+    // 2026-12-14) — without these checks the endpoint answers ok:true while
+    // neither mail went anywhere.
+    const { error: adminErr } = await resend.emails.send({
       from:    "Lifebook Contact <lifebooks@lifebooksil.com>",
       to:      [adminEmail],
       replyTo: email,
@@ -4636,7 +4649,8 @@ app.post("/api/contact", async (req, res) => {
     });
 
     // ── Auto-reply to sender ──────────────────────────────────────────────────
-    await resend.emails.send({
+    if (adminErr) throw new Error(`Resend rejected the admin notify: ${adminErr.message} (${adminErr.name || adminErr.statusCode || "no code"})`);
+    const { error: replyErr } = await resend.emails.send({
       from:    "Lifebook <lifebooks@lifebooksil.com>",
       to:      [email],
       subject: "We got your message! 📖",
@@ -4673,6 +4687,7 @@ app.post("/api/contact", async (req, res) => {
       `,
     });
 
+    if (replyErr) throw new Error(`Resend rejected the auto-reply: ${replyErr.message} (${replyErr.name || replyErr.statusCode || "no code"})`);
     console.log(`Contact form submitted by ${name} <${email}> — topic: ${subjectLine}`);
     return res.json({ ok: true });
   } catch (err) {
