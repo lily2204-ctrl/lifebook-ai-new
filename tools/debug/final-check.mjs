@@ -188,17 +188,41 @@ async function draw() {
   if (!gen.ok) throw new Error(`generate-full failed: ${JSON.stringify(gen.json)}`);
   console.log("מאייר. 13 איורים, ~0.70$.");
 
-  for (let i = 0; i < 180; i++) {
-    await sleep(5000);
+  // Three milestones, owner request 2026-12-14: when the parent sees a cover,
+  // when she sees two pages, when the book is whole. Each is stamped the moment
+  // its condition first becomes true and never overwritten — an end-of-run
+  // readback would answer a different question. The parent is watching a
+  // loading screen, and what she feels is the FIRST arrival, not an average.
+  //
+  // Both clocks are printed for each. The illustration clock is what this run
+  // measures; the clock from the original click is what she actually waits, and
+  // it carries the story and the editor that ran back in `plan`. Printing only
+  // the first would quietly halve every number.
+  //
+  // The poll is 2s rather than 5s because a 5s poll cannot report a milestone
+  // more precisely than ±5s, and the cover is expected inside a minute.
+  const seen = { cover: null, two: null, done: null };
+  const mark = k => { if (seen[k] === null) seen[k] = Date.now(); };
+  const both = at => at === null ? "—"
+    : `+${Math.round((at - t0) / 1000)}ש מתחילת האיור · +${Math.round((at - clickedAt) / 1000)}ש מהלחיצה`;
+
+  for (let i = 0; i < 450; i++) {
+    await sleep(2000);
     const r = await api("GET", `/api/books/${bookId}`);
     const b = r.json.book;
     const n = (b.fullImages || []).filter(Boolean).length;
     const status = b?.generatedBook?.generationStatus;
-    if (i % 4 === 0) console.log(`  +${secs(t0)}ש — ${b.coverImage ? "שער ✓" : "שער —"} · ${n}/12 עמודים`);
+    if (b.coverImage) mark("cover");
+    if (n >= 2) mark("two");
+    if (i % 10 === 0) console.log(`  +${secs(t0)}ש — ${b.coverImage ? "שער ✓" : "שער —"} · ${n}/12 עמודים`);
     if (status === "complete" || status === "failed") {
+      mark("done");
       console.log(`\nסטטוס: ${status} · איורים: ${n}/12 + ${b.coverImage ? "שער" : "בלי שער"}`);
-      console.log(`זמן האיור: ${secs(t0)}ש`);
-      console.log(`זמן כולל מהלחיצה ועד ספר גמור: ${Math.round((Date.now() - clickedAt) / 1000)}ש`);
+      console.log(`\nזמנים — מה ההורה רואה ומתי:`);
+      console.log(`  כריכה:       ${both(seen.cover)}`);
+      console.log(`  שני עמודים:  ${both(seen.two)}`);
+      console.log(`  ספר מלא:     ${both(seen.done)}`);
+      console.log(`\n(שעון "מהלחיצה" כולל את כתיבת הסיפור והעורך, שרצו בשלב plan.)`);
       return;
     }
   }

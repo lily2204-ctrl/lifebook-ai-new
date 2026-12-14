@@ -186,7 +186,13 @@ const FRAMINGS = ["wide establishing shot", "full-body shot", "medium shot", "cl
 // is simply owned where the fact is, and the cap now also buys a REWRITE of the
 // text rather than only a redirection of the camera, which is what her item 1
 // asked for in the first place.
-import { DEEDS } from "./law4.js";
+// MAX_SAME_DEED is imported for the PROMPT, not for a check — the director does
+// not enforce the cap, law 4 does, and the director is only told the number so
+// its "the deed is not yours to choose" rule can quote it. It was missing from
+// this line until 2026-12-14, so buildDirectorPrompt threw ReferenceError on
+// every single call, the art director was swallowed by its own catch, and books
+// shipped with the writer's plainer imagePrompts behind one warning line.
+import { DEEDS, MAX_SAME_DEED } from "./law4.js";
 export { DEEDS };
 
 // How the figures are ARRANGED in the frame. This is the one that catches
