@@ -2733,6 +2733,20 @@ async function runBookGeneration(bookId, opts = {}) {
       // ladder therefore records the reason here and the stop happens after
       // that catch, before STEP 3.
       let law3Blocked = null;
+      // The art director's verdict, declared out here for exactly the same
+      // reason and stopped at exactly the same line — owner ruling 2026-12-14:
+      // "if the director falls: one retry, and if it falls again — stop before
+      // the illustrations, no payment, and an alert to me."
+      //
+      // Until that ruling this stage DROPPED itself and the book carried on with
+      // the writer's own imagePrompts. The reasoning written here was that the
+      // director is an enhancement and not a law. The ruling overrides it, and
+      // the reason it was wrong is on the record: on 2026-12-14 a missing import
+      // made the director throw on every single book, its own catch swallowed
+      // the throw, and the only trace was one warning line in a log nobody was
+      // watching. A stage that is allowed to disappear quietly is a stage whose
+      // absence nobody measures.
+      let directorBlocked = null;
       console.log(`generate-full [${bookId}]: no photo-analysis step — the photo goes straight to images.edit (law 1.1) ${elapsed()}`);
 
       // ── STEP 2: Generate story text ───────────────────────────────────────────
@@ -2817,7 +2831,7 @@ async function runBookGeneration(bookId, opts = {}) {
             console.log(`generate-full [${bookId}]: הגרלת שלד — ${field} לא הוגרל: ${why}`);
           }
 
-          storyPrompt = `You are a premium personalized children's book writer.\n\n${writingRules}\n\nChild name: ${sanitizeBrandTerms(childName)}\nChild age: ${childAge}\nChild gender: ${childGender}\nStory direction: ${sanitizeBrandTerms(storyIdea)}\nIllustration style: ${safeStyle}\n${law3SampleBlock(bookLanguage)}\nReturn ONLY JSON:\n{\n  "title": "string",\n  "subtitle": "string",\n  "outfit": "string",\n  "coverMoment": "string",\n  "coverFromPage": 0,\n  "coverAngle": "string",\n  "scenePlan": {\n    "places": [ { "id": "string", "name": "string", "look": "string" } ],\n    "cast":   [ { "id": "string", "nameInStory": "string", "look": "string", "role": "string" } ],\n    "plot":   { "goal": "string", "obstacle": "string", "twist": "string", "ending": "string" }\n  },\n  "pages": [\n    {\n      "text": "string",\n      "imagePrompt": "string",\n      "outfit": "string",\n      "hands": "string",\n      "place": "string",\n      "sceneChange": "string",\n      "situation": "string",\n      "deed": "string",\n      "characters": ["string"],\n      "wow": false,\n      "humour": false,\n      "warmth": false\n    }\n  ]\n}\n\nRules:\n- Exactly 12 story pages\n- The child must clearly be the hero\n- imagePrompt describes the SCENE ONLY — the action, the place, the props, the other characters, and the camera framing. It must NEVER describe the hero's appearance: not hair, not eyes, not skin, not face, not age, not build, not identifying marks, and never a claim such as "the same face as the previous page". Clothing is the one thing that is not part of identity — it comes from the story, not from the photograph — and it has its own fields, so keep it out of imagePrompt too. The hero's identity comes from the reference photograph at illustration time, not from your words — appearance words compete with the photograph and make the child drift into a different child. Refer to the hero only as "the young storybook hero" (for a boy) or "the young storybook heroine" (for a girl) — never "the child", "boy", or "girl", and never a real person or a photograph.\n- Each imagePrompt must be written FROM THAT PAGE'S OWN TEXT. Name the specific action happening in that page's sentences, the place it happens, every object and prop the text mentions, and every other character present (animals, friends, family) — named the way the cast list names them and NOT described again. Their looks are spliced into every page they appear on from the cast list, by the engine; a second description written here can only contradict the first one. If an imagePrompt could be swapped with another page's imagePrompt without anyone noticing, it is wrong — rewrite it.\n${HANDS_FIELD_RULE}\n${OUTFIT_FIELD_RULE}\n- "coverMoment" is EXTRA and is NOT one of the twelve pages. Do not spend a page on it and do not shorten the story for it: the "pages" array must still contain exactly 12 entries, and coverMoment re-uses a moment that already happens on one of them. (Measured 2026-12-03: without this sentence the model returned 11 pages three attempts running, having quietly given the twelfth to the cover.) It is ONE single representative moment from the story, for the cover illustration. Write the action, the place, the props, the other characters and what the hands are doing — and NOT the camera: the cover's camera is the "coverAngle" field below, and the engine writes it into the instruction for you. No clothing either (the book outfit is added for you). Include the hero EXACTLY ONCE. It must be one scene, in one place, at one instant. Never a summary of the whole story, never two or three scenes combined, never a montage, collage, inset panels or vignettes. Choose the single image that would make a child want to open the book — and choose a moment that happens in DAYLIGHT: the cover of this book is always a daylight picture, even if the moment you like best is at night.\n- "coverFromPage" is the NUMBER (0-11) of the page whose moment the cover re-uses. Say which one. The illustrator of that page is told it is the cover's moment and must draw a DIFFERENT picture of it, and that cannot be done without the number.\n- "coverAngle" is where the camera stands for the COVER. Write back exactly one of these, spelled exactly as it appears here: ${Object.keys(COVER_ANGLES).map(a => `"${a}"`).join(" | ")}. The cover is not the page drawn a second time. On the cover the figures look out of the picture at the child holding the book, the upper third of the frame is left calm and uncluttered for the title, and the camera is deliberately not the camera the page will get. Choose the angle that shows the hero's face largest and clearest — a child in a shop picks a book up by the face on the front.\n- Vary the camera across the twelve pages. Begin every imagePrompt with exactly one of these framings: "Wide establishing shot", "Full-body shot", "Medium shot", or "Close-up". Across the twelve pages use "Wide establishing shot" at least three times, "Full-body shot" at least three times, and "Close-up" no more than twice. Choose the framing that the page's own moment calls for — a quiet bedtime page, a running page, and a group page must not be framed alike.\n- No page numbers inside text\n- No brand names\n- Do not mention copyrighted characters or logos\n- Language: ${bookLanguage === "en" ? "Write the ENTIRE story in English only." : HEBREW_LANGUAGE_RULE} Keep every field the illustrator reads always in English for image generation — imagePrompt, coverMoment, and the "outfit" and "hands" fields at both book and page level — ENTIRELY in English, including the names of animals and secondary characters. Never put a Hebrew word inside them. Refer to a secondary character by a plain English description ("the little fox", "her grandmother"), not by its Hebrew name: Hebrew letters inside an image instruction invite the illustrator to draw lettering, which is forbidden. The one exception is "nameInStory" in the cast list, which must be the name EXACTLY as the story text writes it, in the story's own language — the engine uses it to check that nobody in the words is missing from the pictures, and it is never sent to the illustrator.\n${law4Rules({ childAge, childName, standard: law4, singlePlaceRequested: law4SinglePlace })}${varietyRules(variety, { childAge })}`;
+          storyPrompt = `You are a premium personalized children's book writer.\n\n${writingRules}\n\nChild name: ${sanitizeBrandTerms(childName)}\nChild age: ${childAge}\nChild gender: ${childGender}\nStory direction: ${sanitizeBrandTerms(storyIdea)}\nIllustration style: ${safeStyle}\n${law3SampleBlock(bookLanguage)}\nReturn ONLY JSON:\n{\n  "title": "string",\n  "subtitle": "string",\n  "outfit": "string",\n  "coverMoment": "string",\n  "coverFromPage": 0,\n  "coverAngle": "string",\n  "scenePlan": {\n    "places": [ { "id": "string", "name": "string", "look": "string" } ],\n    "cast":   [ { "id": "string", "nameInStory": "string", "look": "string", "role": "string" } ],\n    "plot":   { "goal": "string", "obstacle": "string", "twist": "string", "ending": "string" }\n  },\n  "pages": [\n    {\n      "text": "string",\n      "imagePrompt": "string",\n      "outfit": "string",\n      "hands": "string",\n      "place": "string",\n      "spot": "string",\n      "sceneChange": "string",\n      "situation": "string",\n      "deed": "string",\n      "characters": ["string"],\n      "wow": false,\n      "humour": false,\n      "warmth": false\n    }\n  ]\n}\n\nRules:\n- Exactly 12 story pages\n- The child must clearly be the hero\n- imagePrompt describes the SCENE ONLY — the action, the place, the props, the other characters, and the camera framing. It must NEVER describe the hero's appearance: not hair, not eyes, not skin, not face, not age, not build, not identifying marks, and never a claim such as "the same face as the previous page". Clothing is the one thing that is not part of identity — it comes from the story, not from the photograph — and it has its own fields, so keep it out of imagePrompt too. The hero's identity comes from the reference photograph at illustration time, not from your words — appearance words compete with the photograph and make the child drift into a different child. Refer to the hero only as "the young storybook hero" (for a boy) or "the young storybook heroine" (for a girl) — never "the child", "boy", or "girl", and never a real person or a photograph.\n- Each imagePrompt must be written FROM THAT PAGE'S OWN TEXT. Name the specific action happening in that page's sentences, the place it happens, every object and prop the text mentions, and every other character present (animals, friends, family) — named the way the cast list names them and NOT described again. Their looks are spliced into every page they appear on from the cast list, by the engine; a second description written here can only contradict the first one. If an imagePrompt could be swapped with another page's imagePrompt without anyone noticing, it is wrong — rewrite it.\n${HANDS_FIELD_RULE}\n${OUTFIT_FIELD_RULE}\n- "coverMoment" is EXTRA and is NOT one of the twelve pages. Do not spend a page on it and do not shorten the story for it: the "pages" array must still contain exactly 12 entries, and coverMoment re-uses a moment that already happens on one of them. (Measured 2026-12-03: without this sentence the model returned 11 pages three attempts running, having quietly given the twelfth to the cover.) It is ONE single representative moment from the story, for the cover illustration. Write the action, the place, the props, the other characters and what the hands are doing — and NOT the camera: the cover's camera is the "coverAngle" field below, and the engine writes it into the instruction for you. No clothing either (the book outfit is added for you). Include the hero EXACTLY ONCE. It must be one scene, in one place, at one instant. Never a summary of the whole story, never two or three scenes combined, never a montage, collage, inset panels or vignettes. Choose the single image that would make a child want to open the book — and choose a moment that happens in DAYLIGHT: the cover of this book is always a daylight picture, even if the moment you like best is at night.\n- "coverFromPage" is the NUMBER (0-11) of the page whose moment the cover re-uses. Say which one. The illustrator of that page is told it is the cover's moment and must draw a DIFFERENT picture of it, and that cannot be done without the number.\n- "coverAngle" is where the camera stands for the COVER. Write back exactly one of these, spelled exactly as it appears here: ${Object.keys(COVER_ANGLES).map(a => `"${a}"`).join(" | ")}. The cover is not the page drawn a second time. On the cover the figures look out of the picture at the child holding the book, the upper third of the frame is left calm and uncluttered for the title, and the camera is deliberately not the camera the page will get. Choose the angle that shows the hero's face largest and clearest — a child in a shop picks a book up by the face on the front.\n- Vary the camera across the twelve pages. Begin every imagePrompt with exactly one of these framings: "Wide establishing shot", "Full-body shot", "Medium shot", or "Close-up". Across the twelve pages use "Wide establishing shot" at least three times, "Full-body shot" at least three times, and "Close-up" no more than twice. Choose the framing that the page's own moment calls for — a quiet bedtime page, a running page, and a group page must not be framed alike.\n- No page numbers inside text\n- No brand names\n- Do not mention copyrighted characters or logos\n- Language: ${bookLanguage === "en" ? "Write the ENTIRE story in English only." : HEBREW_LANGUAGE_RULE} Keep every field the illustrator reads always in English for image generation — imagePrompt, coverMoment, and the "outfit" and "hands" fields at both book and page level — ENTIRELY in English, including the names of animals and secondary characters. Never put a Hebrew word inside them. Refer to a secondary character by a plain English description ("the little fox", "her grandmother"), not by its Hebrew name: Hebrew letters inside an image instruction invite the illustrator to draw lettering, which is forbidden. The one exception is "nameInStory" in the cast list, which must be the name EXACTLY as the story text writes it, in the story's own language — the engine uses it to check that nobody in the words is missing from the pictures, and it is never sent to the illustrator.\n${law4Rules({ childAge, childName, standard: law4, singlePlaceRequested: law4SinglePlace })}${varietyRules(variety, { childAge })}`;
         }
 
         // ── OpenAI call (identical for both modes) — up to 2 retries if <12 pages ──
@@ -3362,11 +3376,20 @@ async function runBookGeneration(bookId, opts = {}) {
           //  2. It does NOT run on a book that failed law 3 — that book is about
           //     to be thrown two blocks below, and a text call on it is money
           //     spent on a book nobody will see.
-          //  3. A director that fails its own gate twice is DROPPED, and the
-          //     writer's own imagePrompts ship untouched. It is an enhancement,
-          //     not a law: the two supreme laws and law 3 are the things worth
-          //     failing a book over, and "the pictures could have been better"
-          //     is not one of them. The log says so out loud when it happens.
+          //  3. One attempt and ONE retry. If the second one fails its gate, or
+          //     if the call throws, the BOOK STOPS before the page illustrations
+          //     — owner ruling 2026-12-14. See `directorBlocked`.
+          //
+          //     This reverses what stood here before: "a director that fails
+          //     twice is DROPPED and the writer's own imagePrompts ship — it is
+          //     an enhancement, not a law." That reasoning is kept in the record
+          //     because it is what produced the defect. It is not wrong about
+          //     the director's importance; it is wrong about silence. A stage
+          //     permitted to vanish without stopping anything is a stage whose
+          //     absence is never noticed, and on 2026-12-14 exactly that
+          //     happened — a missing import threw on every book, this block's
+          //     own catch swallowed it, and the books came out undirected while
+          //     the run reported success.
           if (law4 && !law3Blocked) {
             try {
               let direction = null, dm = null, feedback = "";
@@ -3401,12 +3424,21 @@ async function runBookGeneration(bookId, opts = {}) {
                   console.warn(`generate-full [${bookId}]: could not write the director plan to disk — ${e.message}`);
                 }
               } else {
-                console.warn(`generate-full [${bookId}]: STEP 2c — the art director FAILED its gate twice and was DROPPED. The writer's own imagePrompts ship. Last failures: ${dm?.failures.join(" | ") || "none recorded"}`);
+                // Two attempts — the first and its one retry — and the gate
+                // still fails. The book stops. Recorded here and thrown below,
+                // next to law 3's stop, so the story and both plans are saved
+                // and readable before anything is spent on the twelve pages.
+                directorBlocked = `the gate failed on both attempts — ${dm?.failures.join(" | ") || "no failures recorded, which is itself wrong"}`;
+                console.error(`generate-full [${bookId}]: STEP 2c — the art director FAILED its gate on both attempts. The book STOPS before the page illustrations. ${directorBlocked}`);
               }
             } catch (e) {
-              // Same posture as the gate failure: a director that throws costs
-              // the book nothing but a plainer set of pictures.
-              console.warn(`generate-full [${bookId}]: STEP 2c — the art director threw and was skipped: ${e.message}`);
+              // A throw is the same verdict as a failed gate, and it is the case
+              // that actually happened: the missing import of 2026-12-14 landed
+              // HERE, not in the gate. This catch used to swallow it and let the
+              // book ship without a director at all. It now records the reason
+              // and the book stops below, like any other quality-stage failure.
+              directorBlocked = `the director threw: ${e.message}`;
+              console.error(`generate-full [${bookId}]: STEP 2c — the art director THREW. The book STOPS before the page illustrations. ${e.message}`, e.stack?.split("\n")[1] || "");
             }
           }
 
@@ -3503,6 +3535,25 @@ async function runBookGeneration(bookId, opts = {}) {
       // catch turns this into generationStatus=failed plus the owner alert.
       if (law3Blocked) {
         throw new Error(`law 3 BLOCKING failure after the full ladder (extra editor round + pre-edit fallback) — ${law3Blocked}`);
+      }
+
+      // The art director's stop, in the same place and for the same reason —
+      // owner ruling 2026-12-14. After this line the twelve page illustrations
+      // are paid for; before it, nothing but the early cover is.
+      //
+      // Say the exposure plainly rather than claim a clean stop: the cover is
+      // started EARLY, in parallel with the editing stage, which is BEFORE the
+      // director exists (see "cover STARTED EARLY"). So a director failure
+      // stops the book having spent ~$0.055 on a cover nobody will see, and
+      // having saved the ~$0.66 the twelve pages would have cost. The alternative
+      // — moving the cover after the director — would add the director's whole
+      // latency to every successful book to save five cents on a failing one.
+      //
+      // Law 3 is checked first on purpose. If both failed, the text failure is
+      // the one worth naming: a director gate on a story that breaks law 3 is a
+      // measurement of a book that was never going to ship anyway.
+      if (directorBlocked) {
+        throw new Error(`art director BLOCKING failure after the retry — ${directorBlocked}`);
       }
 
       // ── The plans gate ─────────────────────────────────────────────────────

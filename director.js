@@ -192,8 +192,17 @@ const FRAMINGS = ["wide establishing shot", "full-body shot", "medium shot", "cl
 // this line until 2026-12-14, so buildDirectorPrompt threw ReferenceError on
 // every single call, the art director was swallowed by its own catch, and books
 // shipped with the writer's plainer imagePrompts behind one warning line.
-import { DEEDS, MAX_SAME_DEED } from "./law4.js";
-export { DEEDS };
+//
+// normaliseObject / sameObject moved DOWN into law4.js on 2026-12-14 and are
+// re-exported here so nothing that imported them from this file has to change.
+// The move was forced by the spot: law 4 declares it, both files have to compare
+// two spellings of it the same way, and a second hand-written copy of that
+// comparison is how one of two gates quietly stops measuring.
+import {
+  DEEDS, MAX_SAME_DEED, MAX_SAME_SPOT_AND_POSE,
+  normaliseObject, sameObject, normaliseSpot, sameSpot, spotGroups, formatSpotGroup,
+} from "./law4.js";
+export { DEEDS, normaliseObject, sameObject, normaliseSpot, sameSpot };
 
 // How the figures are ARRANGED in the frame. This is the one that catches
 // 9-10-11: three different rooms, three different angles, one staging.
@@ -283,21 +292,9 @@ export const MAX_CONSECUTIVE_PLACE = 3;
 // then treat two objects as the SAME object when one's words are contained in
 // the other's. "notebook page" contains "notebook"; "open notebook" contains
 // "notebook". That containment rule is the half that does the work.
-const OBJECT_NOISE = /^(the|a|an|his|her|their|its|this|that|one|some)\s+/i;
-export function normaliseObject(s) {
-  let t = String(s || "").toLowerCase().replace(/[^a-z\s-]/g, " ").replace(/[\s-]+/g, " ").trim();
-  while (OBJECT_NOISE.test(t)) t = t.replace(OBJECT_NOISE, "");
-  return t.split(" ").filter(Boolean).map(w => (w.length > 3 && w.endsWith("s") && !w.endsWith("ss") ? w.slice(0, -1) : w)).join(" ");
-}
-// Same object if either normalised phrase contains all the words of the other.
-// Word-wise and not substring: "cat" must not match "catalogue".
-export function sameObject(a, b) {
-  const A = normaliseObject(a).split(" ").filter(Boolean);
-  const B = normaliseObject(b).split(" ").filter(Boolean);
-  if (!A.length || !B.length) return false;
-  const [short, long] = A.length <= B.length ? [A, B] : [B, A];
-  return short.every(w => long.includes(w));
-}
+// The functions themselves are in law4.js — see the import at the top of this
+// file for why they had to move down a level. The reasoning above is kept here,
+// where the gate that needs it is.
 
 // Her wording was literal — "a different camera angle on every page" — so the
 // requirement is literal too: twelve pages, twelve different angles, chosen from
@@ -425,6 +422,7 @@ ${Object.keys(STAGINGS).filter(s => s !== COVER_STAGING).map(s => `     - "${s}"
    "heroPose" — the hero's body, exactly as spelled:
 ${Object.keys(POSES).map(p => `     - "${p}"`).join("\n")}
      No pose on more than ${MAX_SAME_POSE} of the twelve pages.
+     AND THE POSE IS WHERE YOU ANSWER FOR THE SPOT. Each page below carries a "spot" — the exact point inside its place where the picture is made, "the table", "the window sill", "the gate". The writer chose it and you cannot move it. Where the writer left two or three pages at the SAME spot, those pages are in real danger of being one picture, and the body is the strongest thing you still control there: no more than ${MAX_SAME_SPOT_AND_POSE} of the thirteen pictures may share the same spot AND the same pose. THE COVER IS THE THIRTEENTH: it re-uses one page at that page's spot and in that page's pose, so that pair already has two pictures and no other page may join it. If two pages sit at the same table, one of them sits and the other kneels, leans, reaches or stands.
 
    "light" — the light this page happens in, exactly as spelled: ${Object.keys(LIGHTS).map(l => `"${l}"`).join(", ")}.
      A RECOMMENDATION, not a rule, and it is not counted against you: twelve pages of the same bright afternoon make a flat book, and a story that passes through an evening, a grey sky or a dim room is a better-looking one. Let the story decide; if it truly all happens in one afternoon, say so on all twelve.
@@ -498,6 +496,11 @@ export function buildDirectorPrompt(story, opts = {}) {
     `PAGE ${i}`,
     `  text (do not change, Hebrew): ${String(p.text || "").trim()}`,
     `  place id: ${p.place || "—"}`,
+    // The spot, like the deed, is handed over rather than asked for: the writer
+    // owns it. Without it in the body, the "answer for the spot with the pose"
+    // rule is an instruction about a field the director cannot see — which is
+    // exactly the state rule 1b's deed clause was in before 2026-12-14.
+    `  spot (fixed by the writer — the exact point in the place; you may not move it): ${p.spot || "—"}`,
     `  situation: ${p.situation || "—"}`,
     // The deed is handed over rather than asked for — see the DEEDS import at
     // the top for why. Without it in the body, rule 1b's "do not contradict the
@@ -804,6 +807,33 @@ export function measureDirection(story, direction) {
   }
   if (comboPairs.length) failures.push(`אותה פעולה + אותן דמויות + אותה תנוחה: ${comboPairs.join(", ")}`);
 
+  // The spot + pose cap — the owner's ruling of 2026-12-14, word for word: "same
+  // spot + same pose — at most two pages in the book. The cover counts."
+  //
+  // It lives here and not in law 4 for one reason, and the reason is a fact
+  // about order rather than a preference: the SPOT is the writer's and arrives
+  // with the story, but the POSE is the director's and does not exist until this
+  // stage. A rule needing both can only be counted here — which means it can
+  // only stop a book AFTER the cover has been drawn, because the cover starts in
+  // parallel with the editing, before the director runs. It still saves the
+  // twelve pages, which are ninety per cent of the money. That is stated plainly
+  // rather than hidden, because a gate's price is part of the gate.
+  //
+  // The spot cap on its OWN is in law4.js, blocks before anything is drawn, and
+  // is the one that would actually have caught book 0c297fe6 — see MAX_SAME_SPOT
+  // there for why this finer pair does not.
+  //
+  // Pages whose pose is missing are left out: a blank pose is already a failure
+  // of the vocab check above, and letting blanks group together would bury the
+  // real report under phantom pairs.
+  const posesByPage = dpages.map(d => (d.heroPose in POSES ? d.heroPose : ""));
+  const overSpotPose = spotGroups(story, { poses: posesByPage })
+    .filter(g => g.pose && g.size > MAX_SAME_SPOT_AND_POSE);
+  if (overSpotPose.length) {
+    failures.push(`אותה נקודה + אותה תנוחה ביותר מ-${MAX_SAME_SPOT_AND_POSE} תמונות (הכריכה נספרת): ${
+      overSpotPose.map(g => `${formatSpotGroup(g)} בתנוחת ${POSES[g.pose] || g.pose}`).join("; ")}`);
+  }
+
   // The place run. Read off the WRITER's page.place, not off anything the
   // director declares — the director does not choose where a page happens.
   let runStart = 0;
@@ -1027,7 +1057,10 @@ export function formatDirection(story, direction, measurement) {
       d.imagination ? "★ עמוד דמיון" : "",
       direction?.sideStory?.resolvedOnPage === i ? `★ כאן נסגר סיפור ${sideName}` : "",
     ].filter(Boolean).join("  ");
-    L.push(`עמ' ${String(i).padStart(2)} | ${placeName(p.place)}${marks ? `   ${marks}` : ""}`);
+    // The spot rides on the place line, not on a line of its own: it is where
+    // the picture is made, and reading "the courtyard · the table" three rows
+    // running is how a repeat announces itself to the eye.
+    L.push(`עמ' ${String(i).padStart(2)} | ${placeName(p.place)}${p.spot ? ` · ${p.spot}` : ""}${marks ? `   ${marks}` : ""}`);
     L.push(`   הטקסט (לא משתנה): ${String(p.text || "").trim()}`);
     L.push(`   זווית:   ${ANGLES[d.angle] || d.angle || "— חסרה"}`);
     // The four repetition axes on one line, so the owner can scan the column

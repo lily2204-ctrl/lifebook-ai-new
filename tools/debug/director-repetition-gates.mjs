@@ -20,11 +20,11 @@
 // combination rule, which needs the deed and the pose and the cast together.
 import {
   measureDirection, parseDirection, ANGLES, DEEDS, STAGINGS, POSES,
-  COVER_STAGING, sameObject, normaliseObject,
+  COVER_STAGING, sameObject, normaliseObject, sameSpot, normaliseSpot,
   MAX_SAME_OBJECT, MAX_SAME_STAGING, MAX_SAME_POSE,
   MAX_CONSECUTIVE_PLACE,
 } from "../../director.js";
-import { MAX_SAME_DEED, COVER_ANGLES } from "../../law4.js";
+import { MAX_SAME_DEED, MAX_SAME_SPOT_AND_POSE, COVER_ANGLES } from "../../law4.js";
 
 let fails = 0;
 const ok = (c, msg) => { console.log(`  ${c ? "✓" : "✗"} ${msg}`); if (!c) fails++; };
@@ -44,6 +44,17 @@ const BASE_PLACES = Array.from({ length: 12 }, (_, i) => PLACES[Math.floor(i / 2
 // director's pages, because that is where the engine puts them.
 const DEED = ["discovering", "running", "showing", "hiding", "startled", "laughing",
               "making", "drawing", "waiting", "searching", "climbing", "giving"];
+
+// And the twelve spots, also the writer's — added 2026-12-14 with the spot+pose
+// cap. ONE spot per place, shared by both of that place's pages, on purpose:
+// the thing the new gate has to get right is that two pages at the same spot are
+// FINE as long as the bodies differ, and a fixture with twelve distinct spots
+// could never show it. With the baseline's twelve distinct poses every
+// (spot, pose) group here holds one page — except the cover's, which joins page
+// 4 and makes two. Exactly at the cap, so the baseline passes, and one more page
+// joining a group is what the "fires" tests below do.
+const SPOT = ["the bed", "the bed", "the table", "the table", "the gate", "the gate",
+              "the kerb", "the kerb", "the desk", "the desk", "the pier", "the pier"];
 
 // The cover's angle. Taken from law 4's COVER list rather than from the
 // director's sixteen, because a cover angle law 4 would have rejected makes this
@@ -72,6 +83,7 @@ const story = {
   pages: Array.from({ length: 12 }, (_, i) => ({
     text: `Maya did something on page ${i}.${i % 2 ? " Mum was there too." : ""}`,
     place: BASE_PLACES[i],
+    spot: SPOT[i],
     deed: DEED[i],
   })),
 };
@@ -251,6 +263,60 @@ ok(!hit(plan((d, s) => {
   d.pages[10].heroPose = d.pages[1].heroPose;
   d.pages[10].characters = [...d.pages[1].characters];
 }), /אותה פעולה \+ אותן דמויות/), "שתי פעולות ריקות אינן נחשבות לאותה פעולה");
+console.log("");
+
+console.log(`── 6b. נקודה + תנוחה (${MAX_SAME_SPOT_AND_POSE}) — ההוראה של 2026-12-14 ──`);
+// Her words: "same spot + same pose — at most two pages in the book. The cover
+// counts." The spot is the writer's and sits on `s`; the pose is the director's
+// and sits on `d`; the cover is a third picture that is on neither.
+//
+// Direction 2 FIRST, because it is the whole justification for the pose being in
+// the rule at all: two pages at one spot are allowed, and that is what the
+// baseline already is — pages 4 and 5 are both at "the gate" in the garden.
+ok(!hit(clean, /אותה נקודה \+ אותה תנוחה/),
+  "שני עמודים באותה נקודה עם תנוחות שונות עוברים — הנקודה לבדה אינה נחסמת כאן");
+// Pages 4 and 5 are the garden's two pages and the cover is taken from page 4,
+// so giving 5 the pose of 4 makes three pictures of one spot in one body.
+const spotPose = plan((d) => { d.pages[5].heroPose = d.pages[4].heroPose; });
+ok(hit(spotPose, /אותה נקודה \+ אותה תנוחה ביותר מ-2/),
+  "עמ' 4, עמ' 5 והכריכה באותה נקודה ובאותה תנוחה — נחסם");
+ok(spotPose.failures.some(f => /עמ' 4, עמ' 5, הכריכה/.test(f)),
+  "והדיווח מונה את שלוש התמונות בשמן, הכריכה בכלל זה");
+ok(spotPose.failures.some(f => /בתנוחת/.test(f)), "ואומר באיזו תנוחה");
+// The cover's own contribution, proved by moving it and nothing else. Pages 0
+// and 1 are both at "the bed"; with one pose between them they are two pictures,
+// which is legal — until the cover is taken from one of them.
+const pairNoCover = plan((d) => { d.pages[1].heroPose = d.pages[0].heroPose; });
+ok(!hit(pairNoCover, /אותה נקודה \+ אותה תנוחה/),
+  "שני עמודים באותה נקודה ובאותה תנוחה עוברים — התקרה היא 2, לא 1");
+const pairWithCover = plan((d, s) => { d.pages[1].heroPose = d.pages[0].heroPose; s.coverFromPage = 0; });
+ok(hit(pairWithCover, /אותה נקודה \+ אותה תנוחה ביותר מ-2/),
+  "ואותו ספר בדיוק, כשהכריכה נלקחת מעמ' 0, נחסם — זאת ההוכחה שהכריכה נספרת");
+// Two pages at the same spot WORD in two different places are two spots.
+ok(!hit(plan((d, s) => {
+  s.pages[9].spot = s.pages[0].spot;
+  d.pages[9].heroPose = d.pages[0].heroPose;
+}), /אותה נקודה \+ אותה תנוחה/),
+  '"the bed" בחדר השינה ו-"the bed" בכיתה הן שתי נקודות — הקיבוץ הוא לפי מקום+נקודה');
+// And the normalisation, which is the half that does the work: a writer that
+// answers the same question with a different preposition must not get a second
+// spot. Pages 4 and 5 are "the gate"; page 5 becomes "by the gate".
+const reworded = plan((d, s) => { s.pages[5].spot = "by the gate"; d.pages[5].heroPose = d.pages[4].heroPose; });
+ok(hit(reworded, /אותה נקודה \+ אותה תנוחה ביותר מ-2/),
+  '"by the gate" ו-"the gate" הן נקודה אחת, לא שתיים');
+ok(sameSpot("by the table", "the table") && sameSpot("at the window sill", "the window sill"),
+  "sameSpot מסיר את מילת היחס");
+ok(!sameSpot("the table", "the bench"), "sameSpot לא מאחד שתי נקודות שונות");
+ok(normaliseSpot("On the Kitchen Tables!") === "kitchen table",
+  `נרמול נקודה: "On the Kitchen Tables!" → "${normaliseSpot("On the Kitchen Tables!")}"`);
+// A blank pose must not group with every other blank pose, same trap as the
+// blank deed above — and a page with no spot at all is law 4's failure, not this
+// gate's, so it must be silent here.
+ok(!hit(plan((d) => { d.pages[0].heroPose = ""; d.pages[1].heroPose = ""; }), /אותה נקודה \+ אותה תנוחה/),
+  "שתי תנוחות ריקות אינן נחשבות לאותה תנוחה");
+ok(!hit(plan((d, s) => { s.pages[0].spot = ""; s.pages[1].spot = ""; d.pages[1].heroPose = d.pages[0].heroPose; }),
+  /אותה נקודה \+ אותה תנוחה/),
+  "ונקודה ריקה אינה מייצרת קבוצה — חסרונה נספר בחוק 4, לא כאן");
 console.log("");
 
 console.log(`── 7. רצף מקום (${MAX_CONSECUTIVE_PLACE}) ──`);

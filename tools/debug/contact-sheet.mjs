@@ -80,8 +80,8 @@ const sideName = dir.sideStory?.nameHe || dir.sideStory?.name || "סיפור-ה�
 const coverFrom = story.coverFromPage;
 const coverAngle = String(story.coverAngle || "").trim().toLowerCase();
 
-// Every cell carries the same six declared axes in the same order, so a repeat
-// is found by reading DOWN a column rather than across a paragraph.
+// Every cell carries the same declared axes in the same order, so a repeat is
+// found by reading DOWN a column rather than across a paragraph.
 const cells = [];
 if (row.cover_image) cells.push({
   title: "השער",
@@ -89,6 +89,13 @@ if (row.cover_image) cells.push({
   lines: [
     `זווית: ${COVER_ANGLES[coverAngle] || (coverAngle ? `${coverAngle} ← לא ברשימה` : "— חסרה")}`,
     `לקוח מעמ': ${Number.isInteger(coverFrom) ? coverFrom : "— לא הוכרז"}`,
+    // The cover has no spot of its own — it re-uses a page's moment, so it
+    // stands wherever that page stands. Printed here because that is exactly
+    // what the spot cap counts: the cover is the thirteenth picture at a spot,
+    // and a sheet that showed the spot of every page but not of the cover would
+    // hide the one picture the owner pointed at when she asked for the field.
+    `נקודה: ${(Number.isInteger(coverFrom) && story.pages?.[coverFrom]?.spot) || "— חסרה"}${
+      Number.isInteger(coverFrom) ? ` (של עמ' ${coverFrom})` : ""}`,
     `הרגע: ${story.coverMoment || "— חסר"}`,
   ],
 });
@@ -114,6 +121,11 @@ for (let i = 0; i < (row.full_images || []).length; i++) {
       `העמדה: ${STAGINGS[d.staging] || d.staging || "— חסרה"}`,
       `חפץ: ${d.mainObject || "— חסר"}`,
       `מקום: ${placeName(p.place)}`,
+      // A line of its own and not "place · spot", because this sheet is read
+      // DOWN a column: the repeat she found on 0c297fe6 was four pictures at one
+      // table inside one yard, and the yard was identical on all four. Only the
+      // spot column would have shown it.
+      `נקודה: ${p.spot || "— חסרה"}`,
       `זווית: ${ANGLES[d.angle] || d.angle || "— חסרה"}`,
       `אור: ${LIGHTS[d.light] || d.light || "— חסר"}`,
     ],
@@ -133,9 +145,11 @@ const alarms = allPairs(withFp).filter(p => p.marked);
 // handles the bidi run, so a plain RTL-anchored <text> renders correctly. Lines
 // are kept short rather than wrapped, so there is no line-breaking to get wrong.
 const CW = 300, CH = 450, LH = 17, PAD = 10, COLS = 5;
-// Sized off the longest cell, not off a guess: the cover declares 3 lines and a
-// page declares 8, so the label block is cut to the larger of the two and every
-// cell in the grid keeps the same height.
+// Sized off the longest cell, not off a guess: the cover and a page declare
+// different numbers of lines, so the label block is cut to the larger of the two
+// and every cell in the grid keeps the same height. Counted, never hard-coded —
+// the spot line was added on 2026-12-14 and a written-in number would have
+// clipped it off the bottom of every cell silently.
 const LINES = Math.max(...cells.map(c => c.lines.length));
 const LBL = 24 + LINES * LH;
 const RH = CH + LBL;
