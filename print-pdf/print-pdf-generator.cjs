@@ -798,6 +798,36 @@ const MIN_EFFECTIVE_PX    = PRINT_W_PX;
 const SHARPNESS_MIN       = 6;      // Laplacian-variance floor (conservative; log-only calibrate)
 const PRINT_BRIGHTEN_PCT  = 0.05;   // ~5% lift — print always darker than screen
 
+// ── PRINT_GAMMA — opt-in gamma brightening (owner ruling 2026-12-14) ──────────
+// Unset (the default): the print path behaves exactly as before — linear +5% on
+// the interior pages, NOTHING on the cover. Set (e.g. PRINT_GAMMA=1.4): a gamma
+// curve v' = 255·(v/255)^(1/γ) replaces the linear multiply on the interior AND
+// is applied to the cover's flat sheet, so the cover finally matches the pages
+// behind it (the open "cover gets no compensation" bug — fixed only under the
+// flag, so the default path stays byte-identical).
+//
+// WHY GAMMA: measured on real pages (tools/debug/print-brightness.mjs), the
+// linear multiply spends its energy in the wrong half — a shadow at 45 gains 2
+// levels, a highlight at 245 clips to bare paper. Gamma 1.4 lifts that shadow
+// to ~73 and the highlight to ~248: more lift where the complaint is, no clip.
+//
+// An INVALID value throws at startup rather than silently printing the wrong
+// book: a print run is paid and physical, so a typo must stop it, not pick a
+// fallback. Digital path untouched — nothing outside print-pdf/ reads this.
+const PRINT_GAMMA = (() => {
+  const raw = process.env.PRINT_GAMMA;
+  if (raw === undefined || raw === '') return null;           // OFF — today's behaviour
+  const g = Number(raw);
+  if (!Number.isFinite(g) || g < 1.0 || g > 2.0) {
+    throw new Error(`[print-pdf] PRINT_GAMMA="${raw}" is not a number between 1.0 and 2.0 — refusing to print with an unknown curve`);
+  }
+  return g;
+})();
+
+// One exact 256-entry table, built once. v' = 255·(v/255)^(1/γ).
+const GAMMA_LUT = PRINT_GAMMA === null ? null :
+  Uint8ClampedArray.from({ length: 256 }, (_, v) => Math.round(255 * Math.pow(v / 255, 1 / PRINT_GAMMA)));
+
 // Fix 2 — content-aware vertical crop window.
 // Instead of a blind center crop (CROP_Y = (H-cropH)/2), locate the character's
 // vertical mass in the left character zone and center the cropH-tall window on it,
@@ -1002,8 +1032,11 @@ function qualityGateSpread(croppedImg, splitX, cropH) {
            metrics: { overall, spineBand, spineEdge, topBand, botBand } };
 }
 
-// Print compensation: lift brightness ~5% (print is always darker than screen).
+// Print compensation: lift brightness (print is always darker than screen).
 // Applied ONLY to illustration + text-background, NEVER to the dark text overlay.
+// Two modes, selected by PRINT_GAMMA at the top of the file:
+//   unset  → the historical linear +5% multiply, bit-for-bit as before.
+//   =1.4…  → gamma curve via GAMMA_LUT (shadows lifted, highlights kept).
 function printBrighten(imgBuffer, pct = PRINT_BRIGHTEN_PCT) {
   const { createCanvas, Image } = require('canvas');
   const img = new Image(); img.src = imgBuffer;
@@ -1011,11 +1044,20 @@ function printBrighten(imgBuffer, pct = PRINT_BRIGHTEN_PCT) {
   const ctx = c.getContext('2d');
   ctx.drawImage(img, 0, 0);
   const id = ctx.getImageData(0, 0, img.width, img.height);
-  const dt = id.data, f = 1 + pct;
-  for (let i = 0; i < dt.length; i += 4) {
-    dt[i]   = Math.min(255, dt[i]   * f);
-    dt[i+1] = Math.min(255, dt[i+1] * f);
-    dt[i+2] = Math.min(255, dt[i+2] * f);
+  const dt = id.data;
+  if (GAMMA_LUT) {
+    for (let i = 0; i < dt.length; i += 4) {
+      dt[i]   = GAMMA_LUT[dt[i]];
+      dt[i+1] = GAMMA_LUT[dt[i+1]];
+      dt[i+2] = GAMMA_LUT[dt[i+2]];
+    }
+  } else {
+    const f = 1 + pct;
+    for (let i = 0; i < dt.length; i += 4) {
+      dt[i]   = Math.min(255, dt[i]   * f);
+      dt[i+1] = Math.min(255, dt[i+1] * f);
+      dt[i+2] = Math.min(255, dt[i+2] * f);
+    }
   }
   ctx.putImageData(id, 0, 0);
   return c.toBuffer('image/jpeg', { quality: 0.9 });
@@ -2057,6 +2099,7 @@ async function generatePrintPDF(bookId, options = {}) {
 
   // ── STEP 5: Build spreads (illustration + text page) ─────────────────────────
   console.log(`[print-pdf] STEP 5: building ${pilotPages} spread(s)...`);
+  console.log(`[print-pdf] STEP 5: print brightening = ${PRINT_GAMMA ? `gamma ${PRINT_GAMMA}` : `linear +${PRINT_BRIGHTEN_PCT * 100}% (default)`}`);
   const storyPages = book.generatedBook?.pages || [];
   const spreads    = [];
 
@@ -2516,7 +2559,18 @@ async function generateCoverPDF(bookId, options = {}) {
     }
     flctx.putImageData(strip, SPINE_X_PX, 0);
   }
-  const flatJpeg = flatCanvas.toBuffer('image/jpeg', { quality: 0.90 });
+  let flatJpeg = flatCanvas.toBuffer('image/jpeg', { quality: 0.90 });
+  // Print brightening on the cover — ONLY under PRINT_GAMMA (owner ruling
+  // 2026-12-14). Historically the cover got no compensation at all while the
+  // interior got linear +5%, so the two never matched on paper; the default
+  // path keeps that behaviour byte-identical, and the gamma path fixes it by
+  // running the SAME curve on the whole flat sheet (front, spine, back).
+  if (PRINT_GAMMA) {
+    flatJpeg = printBrighten(flatJpeg);
+    console.log(`[cover-pdf] print brightening = gamma ${PRINT_GAMMA} (applied to the whole flat sheet)`);
+  } else {
+    console.log('[cover-pdf] print brightening = none (default — the cover has never been brightened; set PRINT_GAMMA to include it)');
+  }
   saveDebug(debugDir, 'cover-flat.jpg', flatJpeg);
 
   // ── Build the ONE-page cover PDF ─────────────────────────────────────────────
