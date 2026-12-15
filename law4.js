@@ -36,19 +36,16 @@
 
 // ── the standard ────────────────────────────────────────────────────────────
 // From age 5 the standard is settled: 4 places, no more than 3 consecutive
-// pages in one of them. For ages 2-4 the owner has NOT ruled yet — she asked to
-// see two test books on one story idea, differing only in this, and decide by
-// eye. Until she does, `variant` selects which one is in force and the default
-// is the gentler of the two. The default is a placeholder, not a decision.
-export function law4Standard(childAge, variant = "narrow") {
+// pages in one of them. For ages 2-4 the owner ruled on 2026-12-15, closing the
+// two-arm experiment: arm א is final — 3 places, up to 4 consecutive pages.
+// The "wide" arm (4 places / 3 consecutive) and the variant plumbing that
+// carried it were deleted with the ruling; there is one standard per age band.
+export function law4Standard(childAge) {
   const age = Number(childAge);
   if (Number.isFinite(age) && age >= 5) {
     return { minPlaces: 4, maxConsecutive: 3, label: "גיל 5+ — תקן מאושר", settled: true };
   }
-  if (variant === "wide") {
-    return { minPlaces: 4, maxConsecutive: 3, label: "גיל 2–4 — זרוע ב׳: 4 מקומות, עד 3 רצופים", settled: false };
-  }
-  return { minPlaces: 3, maxConsecutive: 4, label: "גיל 2–4 — זרוע א׳: 3 מקומות, עד 4 רצופים", settled: false };
+  return { minPlaces: 3, maxConsecutive: 4, label: "גיל 2–4 — תקן מאושר: 3 מקומות, עד 4 רצופים", settled: true };
 }
 
 // The six situations, as the writer must spell them in the JSON. English keys
