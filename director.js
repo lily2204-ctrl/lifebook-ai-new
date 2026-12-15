@@ -204,6 +204,13 @@ import {
 } from "./law4.js";
 export { DEEDS, normaliseObject, sameObject, normaliseSpot, sameSpot };
 
+// The closed list of background-life KINDS lives in variety.js with the other
+// lotteries, because the kinds are remembered across books the same way the
+// opening places are: what recent books leaned on, the next book is told to
+// avoid. This file only counts them.
+import { BACKGROUND_KINDS } from "./variety.js";
+export { BACKGROUND_KINDS };
+
 // How the figures are ARRANGED in the frame. This is the one that catches
 // 9-10-11: three different rooms, three different angles, one staging.
 // "everyone facing the reader" is on the list for the cover and is forbidden
@@ -328,6 +335,14 @@ export const MIN_BACKGROUND_LIFE = 8;
 // blocks.
 export const MIN_LARGE_BACKGROUND_LIFE = 6;
 
+// Both of the counts above were satisfied by a book that still had one idea:
+// fb75a10a passed with ten living pages, and EIGHT of them were an adult doing
+// an errand — a cart pushed, laundry hung, crates carried, a floor swept. Ten
+// pages of life, one kind of life. So the kind is now DECLARED per page from
+// the closed list in variety.js, and no kind may carry more than this many of
+// the twelve pages. Owner ruling 2026-12-14 ("תקרה 3").
+export const MAX_SAME_BACKGROUND_KIND = 3;
+
 // The creatures that are too small to survive print, named rather than left to
 // the word "small". Used in two places: the side-story character may not BE one,
 // and a background sentence declared "large" may not consist of one.
@@ -386,7 +401,7 @@ function coverBlock(story) {
 
 // ── the prompt block ────────────────────────────────────────────────────────
 
-export function directorRules({ childGender = "", story = {} } = {}) {
+export function directorRules({ childGender = "", story = {}, sideAnimal = null, avoidKinds = [] } = {}) {
   const hero = /בת|girl|female|נקבה/i.test(String(childGender)) ? "the young storybook heroine" : "the young storybook hero";
   const plan = story?.scenePlan || { places: [], cast: [] };
   const places = (plan.places || []).map(p => `    ${p.id} = ${p.name}${p.look ? ` — ${p.look}` : ""}`).join("\n") || "    (none declared)";
@@ -436,11 +451,15 @@ ${Object.keys(POSES).map(p => `     - "${p}"`).join("\n")}
      "large" = the size of a person or a big animal, visible across the page — other children playing, a family on a bench, a grown-up with a pram, a dog pulling its lead, a cyclist, a man carrying a ladder, ducks squabbling at the bank, washing being taken in.
      "small" = anything below that. A bird on a sill, a squirrel on a fence, a cat in a window. Allowed, and sometimes right — but it does not count.
    At least ${MIN_LARGE_BACKGROUND_LIFE} of the twelve pages must be "large", and at least ${MIN_BACKGROUND_LIFE} of the twelve must have background life of some scale. Never declare "large" for something that is in fact an insect, a snail or a moth.
+   AND DECLARE THE KIND of life it is, chosen from this closed list and written back EXACTLY as spelled:
+${Object.keys(BACKGROUND_KINDS).map(k => `     - "${k}"`).join("\n")}
+   No kind may appear on more than ${MAX_SAME_BACKGROUND_KIND} of the twelve pages. A real book passed every count above while eight of its ten living pages were an adult on an errand — ten pages of life, one idea. The kinds, like the angles, are there to be SPREAD: let each page's place and moment pick its kind, and the spread will follow.${avoidKinds.length ? `
+   Recent books of this same child's shelf leaned on: ${avoidKinds.map(k => `"${k}"`).join(", ")}. Prefer the other kinds — reach for one of these only where the page truly asks for it.` : ""}
    A page may be left empty behind the hero only when the story needs stillness there — a night page, a hiding page, a last quiet page — and you may leave "backgroundLife" empty on those.
 
-3. THE SIDE STORY — A CHARACTER, NOT A DETAIL. Invent ONE animal that appears on EVERY SINGLE PAGE and is never mentioned anywhere in the text. Declare it once with a fixed look, and then on each page say where it is and what it is doing. It is NEVER part of the words, only of the pictures, and it never has the hero's face.
+3. THE SIDE STORY — A CHARACTER, NOT A DETAIL. ONE animal appears on EVERY SINGLE PAGE and is never mentioned anywhere in the text. ${sideAnimal ? `The animal was already DRAWN for this book, like the rest of its skeleton — you do not choose it. It is a ${sideAnimal.typeEn}, and its name is "${sideAnimal.nameEn}" — in Hebrew, "${sideAnimal.nameHe}". Copy all three back exactly: "name" is "${sideAnimal.nameEn}", "nameHe" is "${sideAnimal.nameHe}", and the "look" names it as a ${sideAnimal.typeEn} within its first few words. Its look, what it wants and how its little story ends are still yours to design.` : `Invent it.`} Declare it once with a fixed look, and then on each page say where it is and what it is doing. It is NEVER part of the words, only of the pictures, and it never has the hero's face.
    It must satisfy three things:
-   a. BIG ENOUGH TO SEE. At least the size of the hero's two hands together. A lost duckling, a kitten, a puppy, a stray cat, a rabbit, a pigeon, a chick, a goat kid, a dog. NOT an insect of any kind: no ladybird, no beetle, no snail, no moth, no bee, no butterfly, no dragonfly. On a wide page an insect is a dot and the child will never find it.
+   a. BIG ENOUGH TO SEE. At least the size of the hero's two hands together.${sideAnimal ? "" : " A lost duckling, a kitten, a puppy, a stray cat, a rabbit, a pigeon, a chick, a goat kid, a dog."} NOT an insect of any kind: no ladybird, no beetle, no snail, no moth, no bee, no butterfly, no dragonfly${sideAnimal ? " — not in the look, not in the wants" : ""}. On a wide page an insect is a dot and the child will never find it.
    b. TIED TO THE STORY. It is not decoration passing through. Give it one thing it wants, drawn from this book's own world and places: it has lost its mother, it wants what the hero is carrying, it is trying to get somewhere it cannot reach, it is following the smell of something.
    c. IT MUST END. Its own little story is RESOLVED on a named page, in the picture only: it finds its mother, it gets home, it reaches the thing, it is let in, it is fed. Declare which page and what the resolution is. The resolution page must be in the second half of the book — an ending on an early page leaves the rest of the book with nothing to follow. On the pages before it, the want is visible and unsatisfied; on the pages after it, if any, it is settled.
 
@@ -460,9 +479,9 @@ ${coverBlock(story)}
 RETURN ONLY JSON:
 {
   "sideStory": {
-    "name": "short English name for the animal",
-    "nameHe": "the same name in HEBREW — for the owner's plan only, never sent to the illustrator",
-    "look": "its fixed appearance, one sentence, same on every page, English",
+    "name": ${sideAnimal ? `"${sideAnimal.nameEn}" — exactly this; the name was drawn for this book` : `"short English name for the animal"`},
+    "nameHe": ${sideAnimal ? `"${sideAnimal.nameHe}" — exactly this` : `"the same name in HEBREW — for the owner's plan only, never sent to the illustrator"`},
+    "look": "its fixed appearance, one sentence, same on every page, English${sideAnimal ? ` — it must name the animal as a ${sideAnimal.typeEn} within its first few words` : ""}",
     "wants": "the one thing it wants across the book, English, one short phrase",
     "resolvedOnPage": 0,
     "ending": "what happens on that page to settle it, English, one sentence — in the picture only"
@@ -479,6 +498,7 @@ RETURN ONLY JSON:
       "hands": "what the hero's hands are doing on this page, English, a short phrase",
       "backgroundLife": "one sentence of specific life behind the moment, English — or \\"\\" on a deliberately still page",
       "backgroundLifeScale": "\\"large\\" or \\"small\\" — or \\"\\" when backgroundLife is empty",
+      "backgroundLifeKind": "exactly one phrase from the kind list above — or \\"\\" when backgroundLife is empty",
       "sideStory": "where the animal is and what it is doing on this page, English — required on all twelve",
       "imagination": false,
       "imaginationDetail": "on an imagination page only: what the real thing becomes, English. Otherwise \\"\\"",
@@ -577,6 +597,7 @@ export function parseDirection(data) {
       hands:             str(p?.hands),
       backgroundLife:    str(p?.backgroundLife),
       backgroundLifeScale: /^large$/i.test(str(p?.backgroundLifeScale)) ? "large" : (/^small$/i.test(str(p?.backgroundLifeScale)) ? "small" : ""),
+      backgroundLifeKind: str(p?.backgroundLifeKind).toLowerCase(),
       sideStory:         str(p?.sideStory),
       imagination:       p?.imagination === true,
       imaginationDetail: str(p?.imaginationDetail),
@@ -678,7 +699,12 @@ export function applyDirection(story, direction, { compose, protect = (s) => s, 
 // judgement — for the owner's eye. These never block.
 const HEBREW_CHARS = /[\u0590-\u05FF]/;
 
-export function measureDirection(story, direction) {
+// The third argument is optional on purpose: every existing caller passes two,
+// and a measurement that works without the draw still measures everything the
+// draw does not own. When `sideAnimal` IS passed, the echo checks fire: the
+// drawn name and type are facts, and the director copying them back wrong is
+// exactly the kind of certainty a gate is allowed to block on.
+export function measureDirection(story, direction, { sideAnimal = null } = {}) {
   const pages = story?.pages || [];
   const dpages = direction?.pages || [];
   const failures = [];
@@ -880,6 +906,23 @@ export function measureDirection(story, direction) {
   if (liesBig.length) {
     failures.push(`הוכרז "גדול" אך מדובר ביצור זעיר: ${liesBig.join(", ")}`);
   }
+  // 2b. the KIND — declared from the closed list on every living page, and no
+  // kind on more than MAX_SAME_BACKGROUND_KIND pages. The ruling this enforces
+  // is written at the constant: fb75a10a, eight errand-adults out of ten.
+  const noKind = dpages.map((d, i) => [i, d]).filter(([, d]) => d.backgroundLife && !d.backgroundLifeKind).map(([i]) => i);
+  if (noKind.length) {
+    failures.push(`חיים ברקע בלי הכרזת סוג בעמודים: ${noKind.map(i => `עמ' ${i}`).join(", ")}`);
+  }
+  const badKind = dpages.map((d, i) => [i, d])
+    .filter(([, d]) => d.backgroundLife && d.backgroundLifeKind && !(d.backgroundLifeKind in BACKGROUND_KINDS))
+    .map(([i, d]) => `עמ' ${i} ("${d.backgroundLifeKind}")`);
+  if (badKind.length) {
+    failures.push(`סוג חיי רקע שאינו ברשימה: ${badKind.join(", ")}`);
+  }
+  const kindGroups = capped(
+    d => (d.backgroundLife && d.backgroundLifeKind in BACKGROUND_KINDS ? d.backgroundLifeKind : ""),
+    MAX_SAME_BACKGROUND_KIND, "סוג חיי הרקע", v => BACKGROUND_KINDS[v] || v,
+  );
 
   // 3. the side story — declared, with a look, big enough to see, tied to the
   // plot, and with an ending on a declared page in the back half of the book.
@@ -921,6 +964,24 @@ export function measureDirection(story, direction) {
     if (!n) continue;
     const inText = pages.map((p, i) => [i, p]).filter(([, p]) => String(p.text || "").toLowerCase().includes(n.toLowerCase())).map(([i]) => i);
     if (inText.length) failures.push(`דמות סיפור-המשנה ("${n}") מופיעה בטקסט בעמודים ${inText.join(", ")} — היא אמורה להיות רק בתמונות`);
+  }
+  // 3b. the drawn animal, echoed back exactly. Three equalities a machine can
+  // prove: the English name, the Hebrew name, and the type named inside the
+  // look. The draw happened before the prompt; a mismatch is the director
+  // overriding the lottery, which is the one thing it was told is not its.
+  if (sideAnimal) {
+    const dn = String(direction?.sideStory?.name || "").trim();
+    if (dn.toLowerCase() !== String(sideAnimal.nameEn || "").toLowerCase()) {
+      failures.push(`שם הדמות הוגרל — "${sideAnimal.nameEn}" — והבמאי החזיר "${dn || "—"}". ההגרלה קובעת, לא הבמאי`);
+    }
+    const dh = String(direction?.sideStory?.nameHe || "").trim();
+    if (dh !== String(sideAnimal.nameHe || "")) {
+      failures.push(`השם בעברית הוגרל — "${sideAnimal.nameHe}" — והבמאי החזיר "${dh || "—"}"`);
+    }
+    const typeRe = new RegExp(`\\b${String(sideAnimal.typeEn || "").replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}s?\\b`, "i");
+    if (sideAnimal.typeEn && !typeRe.test(direction?.sideStory?.look || "")) {
+      failures.push(`הוגרל ${sideAnimal.typeHe} ("${sideAnimal.typeEn}") והמראה הקבוע לא מזכיר זאת — המאייר לא ידע איזו חיה לצייר`);
+    }
   }
 
   // 4. imagination pages.
@@ -981,6 +1042,7 @@ export function measureDirection(story, direction) {
   judgement.push(`מה היא רוצה: ${direction?.sideStory?.wants || "—"} · נסגר בעמ' ${resolveOn ?? "—"}: ${direction?.sideStory?.ending || "—"}`);
   judgement.push(`עמודי דמיון: ${imagine.length ? imagine.map(([i]) => `עמ' ${i}`).join(", ") : "—"}`);
   judgement.push(`חיים ברקע בגודל שרואים: ${big.length ? big.map(([i]) => `עמ' ${i}`).join(", ") : "—"}`);
+  judgement.push(`סוגי חיי הרקע: ${[...kindGroups.entries()].map(([k, idx]) => `${BACKGROUND_KINDS[k] || k} (${idx.length})`).join(", ") || "—"}`);
   judgement.push(`עמודים בלי חיים ברקע (במכוון): ${dpages.map((d, i) => [i, d]).filter(([, d]) => !d.backgroundLife).map(([i]) => `עמ' ${i}`).join(", ") || "—"}`);
 
   // Light is a recommendation, so it appears here and nowhere in `failures`.
@@ -1008,6 +1070,11 @@ export function measureDirection(story, direction) {
       darkPages,
       backgroundLife: alive.length,
       largeBackgroundLife: big.length,
+      backgroundKinds: kindGroups.size,
+      // The kinds actually used, for the cross-book memory: server.js records
+      // these in varietyDraw so the NEXT book's director is told what this one
+      // leaned on. Read from the same groups the cap counted.
+      backgroundKindsUsed: [...kindGroups.keys()],
       imagination: imagine.length,
       sideStoryPages: dpages.length - missingSide.length,
       sideStoryEndsOn: resolveOn ?? null,
@@ -1069,7 +1136,7 @@ export function formatDirection(story, direction, measurement) {
     L.push(`   פעולה:   ${DEEDS[String(p.deed || "").toLowerCase()] || p.deed || "— חסרה"}   ·   חפץ: ${d.mainObject || "— חסר"}   ·   העמדה: ${STAGINGS[d.staging] || d.staging || "— חסרה"}   ·   תנוחה: ${POSES[d.heroPose] || d.heroPose || "— חסרה"}   ·   אור: ${LIGHTS[d.light] || d.light || "—"}${DARK_LIGHTS.has(d.light) ? " ⚠ בדיקת בהירות להדפסה" : ""}`);
     L.push(`   הסצנה:   ${he(d.scene) || "— חסרה"}`);
     L.push(`   ידיים:   ${d.hands || "—"}`);
-    L.push(`   ברקע:    ${d.backgroundLife ? `${he(d.backgroundLife)}  [${d.backgroundLifeScale === "large" ? "גודל שרואים" : "פרט קטן"}]` : "— ריק במכוון"}`);
+    L.push(`   ברקע:    ${d.backgroundLife ? `${he(d.backgroundLife)}  [${d.backgroundLifeScale === "large" ? "גודל שרואים" : "פרט קטן"}${BACKGROUND_KINDS[d.backgroundLifeKind] ? ` · ${BACKGROUND_KINDS[d.backgroundLifeKind]}` : ""}]` : "— ריק במכוון"}`);
     L.push(`   ${sideName || "סיפור-המשנה"}:  ${he(d.sideStory) || "— חסרה"}`);
     if (d.imagination) L.push(`   הדמיון:  ${he(d.imaginationDetail) || "— חסר"}`);
     L.push(`   בפריים:  ${(d.characters || []).map(castName).join(", ") || "הילד לבדו"}`);
@@ -1078,7 +1145,7 @@ export function formatDirection(story, direction, measurement) {
 
   if (measurement) {
     L.push(measurement.blocking
-      ? `שער הבמאי: עובר — ${measurement.counts.angles} זוויות שונות, ${measurement.counts.deeds} פעולות שונות, ${measurement.counts.objects} חפצים מרכזיים, ${measurement.counts.stagings} העמדות, ${measurement.counts.poses} תנוחות, ${measurement.counts.backgroundLife} עמודים עם חיים ברקע (מהם ${measurement.counts.largeBackgroundLife} בגודל שרואים), סיפור-משנה ב-${measurement.counts.sideStoryPages} עמודים ונסגר בעמ' ${measurement.counts.sideStoryEndsOn ?? "—"}, ${measurement.counts.imagination} עמודי דמיון`
+      ? `שער הבמאי: עובר — ${measurement.counts.angles} זוויות שונות, ${measurement.counts.deeds} פעולות שונות, ${measurement.counts.objects} חפצים מרכזיים, ${measurement.counts.stagings} העמדות, ${measurement.counts.poses} תנוחות, ${measurement.counts.backgroundLife} עמודים עם חיים ברקע (מהם ${measurement.counts.largeBackgroundLife} בגודל שרואים, ${measurement.counts.backgroundKinds ?? "—"} סוגים), סיפור-משנה ב-${measurement.counts.sideStoryPages} עמודים ונסגר בעמ' ${measurement.counts.sideStoryEndsOn ?? "—"}, ${measurement.counts.imagination} עמודי דמיון`
       : `שער הבמאי: נכשל — ${measurement.failures.length} כשלים:`);
     for (const f of measurement.failures) L.push(`  ✗ ${f}`);
     L.push("");

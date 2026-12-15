@@ -27,6 +27,7 @@ import {
 // memory by importing this very file.
 import {
   drawVariety, varietyRules, parseVarietyEcho, measureVariety, formatVariety,
+  drawSideAnimal, backgroundKindsToAvoid, BACKGROUND_KINDS,
 } from "./variety.js";
 // The art-director stage (owner ruling 2026-12-08). Imported for the same reason
 // as the laws above: tools/dump-director.mjs proves the gate by importing this
@@ -3590,13 +3591,29 @@ async function runBookGeneration(bookId, opts = {}) {
           //     the run reported success.
           if (law4 && !law3Blocked) {
             try {
+              // ── The side-animal draw + the kinds-to-avoid (owner 2026-12-14) ──
+              // Drawn HERE and not with the skeleton, for one reason of ordering:
+              // the exclusions need the finished TEXT. The drawn Hebrew names are
+              // everyday words (תות, כפתור, פלפל) and the gate below fails a book
+              // whose side-character name appears in its own text — with the text
+              // already final, that failure could not be fixed by any retry. So
+              // the draw reads the book first and never deals a colliding name.
+              // The kinds-to-avoid are the background-life memory: what recent
+              // books leaned on, this book's director is asked to prefer against.
+              const recentDraws = await recentVarietyDraws();
+              const sideDraw = drawSideAnimal({ story: generatedBook, storyIdea, recent: recentDraws });
+              const avoidKinds = backgroundKindsToAvoid(recentDraws);
+              console.log(`generate-full [${bookId}]: הגרלת דמות-המשנה — ${sideDraw.typeHe} בשם ${sideDraw.nameHe}`);
+              for (const note of sideDraw.notes || []) console.log(`generate-full [${bookId}]: הגרלת דמות-המשנה — ${note}`);
+              if (avoidKinds.length) console.log(`generate-full [${bookId}]: חיי רקע — ספרים אחרונים נשענו על: ${avoidKinds.map(k => BACKGROUND_KINDS[k] || k).join(", ")} — הבמאי התבקש להעדיף סוגים אחרים`);
+
               let direction = null, dm = null, feedback = "";
               for (let attempt = 1; attempt <= 2; attempt++) {
-                const prompt = buildDirectorPrompt(generatedBook, { childGender }) +
+                const prompt = buildDirectorPrompt(generatedBook, { childGender, sideAnimal: sideDraw, avoidKinds }) +
                   (feedback ? `\n\nYOUR PREVIOUS ANSWER FAILED THESE CHECKS. Fix exactly these and return the whole JSON again:\n${feedback}` : "");
                 const data = await callWriterJson(WRITER_MODEL, prompt, `STEP 2c art director attempt ${attempt}`, bookId);
                 direction = parseDirection(data);
-                dm = measureDirection(generatedBook, direction);
+                dm = measureDirection(generatedBook, direction, { sideAnimal: sideDraw });
                 if (dm.blocking) break;
                 console.warn(`generate-full [${bookId}]: STEP 2c director attempt ${attempt} failed — ${dm.failures.join(" | ")}`);
                 feedback = dm.failures.map(f => `- ${f}`).join("\n");
@@ -3610,7 +3627,23 @@ async function runBookGeneration(bookId, opts = {}) {
                 const { story: directed, restored } = applyDirection(generatedBook, direction, {
                   compose: composeImagePrompt, protect: protectAppearance, childName,
                 });
-                generatedBook = { ...directed, direction: { ...direction, counts: dm.counts } };
+                // The cross-book memory, written into the SAME varietyDraw object
+                // recentVarietyDraws() reads back: the animal's type and names
+                // (so the next book is not dealt פיפ again) and the background
+                // kinds this book actually used (so the next book's director is
+                // told not to lean on them). One object, one save — the existing
+                // updateBookField below carries it.
+                generatedBook = {
+                  ...directed,
+                  direction: { ...direction, counts: dm.counts },
+                  varietyDraw: generatedBook.varietyDraw ? {
+                    ...generatedBook.varietyDraw,
+                    sideAnimal: sideDraw.type,
+                    sideAnimalNameHe: sideDraw.nameHe,
+                    sideAnimalNameEn: sideDraw.nameEn,
+                    backgroundKinds: dm.counts.backgroundKindsUsed,
+                  } : generatedBook.varietyDraw,
+                };
                 const plan = formatDirection(generatedBook, direction, dm);
                 console.log(`\n${"=".repeat(78)}\nתוכנית הבמאי האמנותי — ספר ${bookId}\n${"=".repeat(78)}\n${plan}\n${"=".repeat(78)}\n`);
                 if (restored.length) console.warn(`generate-full [${bookId}]: STEP 2c — characters the code put back on the page because the words name them: ${restored.join(", ")}`);
