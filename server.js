@@ -89,16 +89,19 @@ app.use(express.static(path.join(__dirname, "public")));
 // missing", from inside the OpenAI SDK), and said nothing about WHY the key was
 // absent. Found 2026-12-15: `npm start` had NEVER loaded .env — every working
 // server had been started by hand with `node --env-file=.env server.js`, so the
-// habit was the fix and the repo never carried it. The script now loads .env,
-// and this check names every missing key and the one command that fixes it.
+// habit was the fix and the repo never carried it. The script now loads .env
+// when the file exists (--env-file-if-exists) and falls through to
+// platform-provided env vars when it does not — the same command works on the
+// Mac and on a deploy platform. Either way THIS check is the only gate: it
+// names every missing key, and the server never rises silently without them.
 {
   const required = ["OPENAI_API_KEY", "SUPABASE_URL", "SUPABASE_SERVICE_ROLE_KEY"];
   const missing = required.filter((k) => !process.env[k]);
   if (missing.length) {
     console.error(`FATAL: missing env vars: ${missing.join(", ")}`);
-    console.error(`The server cannot generate books without them. Start it with:`);
-    console.error(`    npm start        (loads .env since 2026-12-15)`);
-    console.error(`or: node --env-file=.env server.js`);
+    console.error(`The server cannot generate books without them.`);
+    console.error(`Locally: npm start (loads .env if the file exists).`);
+    console.error(`On a platform: set the env vars in the platform dashboard.`);
     process.exit(1);
   }
 }
