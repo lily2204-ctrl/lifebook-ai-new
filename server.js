@@ -3060,7 +3060,7 @@ async function runBookGeneration(bookId, opts = {}) {
           // one sitting do not open in the same place with the same friend.
           variety = drawVariety({ storyIdea, recent: await recentVarietyDraws() });
           const standing = Object.entries(variety.standDown || {});
-          console.log(`generate-full [${bookId}]: הגרלת שלד — פתיחה=${variety.openingPlace || "ירדה"} · מכשול=${variety.obstacle} · תפנית=${variety.twist} · כותרת=${variety.titlePattern} · דמות=${variety.metName || "ירדה"}`);
+          console.log(`generate-full [${bookId}]: הגרלת שלד — פתיחה=${variety.openingPlace || "ירדה"} · מכשול=${variety.obstacle} · תפנית=${variety.twist} · זווית כותרת=${variety.titleAngle} · דמות=${variety.metName || "ירדה"}`);
           for (const [field, why] of standing) {
             console.log(`generate-full [${bookId}]: הגרלת שלד — ${field} לא הוגרל: ${why}`);
           }
@@ -3134,7 +3134,7 @@ async function runBookGeneration(bookId, opts = {}) {
             law4: law4 || null,
             law4SinglePlace,
             // The skeleton draw, stored FLAT (openingPlace, obstacle, twist,
-            // titlePattern, metName at the top level) because that is the shape
+            // titleAngle, metName at the top level) because that is the shape
             // recentVarietyDraws() reads back with `generated_book->varietyDraw`
             // to build the next book's memory. The writer's echo rides along in
             // a sub-key, where it cannot be mistaken for the draw itself: the

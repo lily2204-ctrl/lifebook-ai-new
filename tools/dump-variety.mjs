@@ -22,7 +22,7 @@
 // Usage: node tools/dump-variety.mjs
 
 import {
-  OPENING_PLACES, OBSTACLES, TWISTS, TITLE_PATTERNS, SIDE_NAMES,
+  OPENING_PLACES, OBSTACLES, TWISTS, TITLE_ANGLES, SIDE_NAMES,
   drawVariety, varietyRules, parseVarietyEcho, measureVariety, formatVariety,
 } from '../variety.js';
 
@@ -38,9 +38,9 @@ const seq = (...vals) => { let i = 0; return () => vals[i++ % vals.length]; };
 console.log(line);
 console.log('הרשימות — כמה אפשרויות יש בכל שדה');
 console.log(line);
-console.log(`מקומות פתיחה: ${OPENING_PLACES.length}  ·  מכשולים: ${OBSTACLES.length}  ·  תפניות: ${TWISTS.length}  ·  תבניות כותרת: ${TITLE_PATTERNS.length}`);
+console.log(`מקומות פתיחה: ${OPENING_PLACES.length}  ·  מכשולים: ${OBSTACLES.length}  ·  תפניות: ${TWISTS.length}  ·  זוויות כותרת: ${TITLE_ANGLES.length}`);
 console.log(`שמות דמות נפגשת: ${SIDE_NAMES.f.length} בנות + ${SIDE_NAMES.m.length} בנים`);
-console.log(`צירופים אפשריים לשלד (בלי השם): ${OPENING_PLACES.length * OBSTACLES.length * TWISTS.length * TITLE_PATTERNS.length}`);
+console.log(`צירופים אפשריים לשלד (בלי השם): ${OPENING_PLACES.length * OBSTACLES.length * TWISTS.length * TITLE_ANGLES.length}`);
 console.log('הסיכוי לקבל פעמיים את אותו שלד אינו אפס — ולכן יש גם זיכרון, ולא רק הגרלה.');
 
 // ── 1. the memory ───────────────────────────────────────────────────────────
@@ -56,9 +56,9 @@ const memory = [];
 for (let book = 1; book <= 5; book++) {
   const d = drawVariety({ storyIdea: '', recent: [...memory], rand: always0 });
   memory.unshift(d);
-  console.log(`  ספר ${book}: פתיחה=${d.openingPlace} · מכשול=${d.obstacle} · תפנית=${d.twist} · כותרת=${d.titlePattern} · דמות=${d.metName}`);
+  console.log(`  ספר ${book}: פתיחה=${d.openingPlace} · מכשול=${d.obstacle} · תפנית=${d.twist} · זווית כותרת=${d.titleAngle} · דמות=${d.metName}`);
 }
-for (const field of ['openingPlace', 'obstacle', 'twist', 'titlePattern', 'metName']) {
+for (const field of ['openingPlace', 'obstacle', 'twist', 'titleAngle', 'metName']) {
   const vals = memory.map(d => d[field]);
   const uniq = new Set(vals);
   if (uniq.size === vals.length) pass(`${field}: 5 ספרים, 5 ערכים שונים — ${vals.join(', ')}`);
@@ -89,6 +89,44 @@ console.log(line);
   else fail(`שמות שנגמרו החזירו "${dn.metName}"`);
 }
 
+// ── 1ג. the title angle's HARD ban — owner ruling 2026-12-15 ─────────────────
+// Every other field falls back to the FULL list when memory eats the pool. The
+// title angle may not: even then, the previous book's angle is excluded. Tested
+// at the harshest point — pool exhausted AND rand biased to pick first — and in
+// both storage formats, because old books stored the field as "titlePattern".
+console.log(`\n${line}`);
+console.log('1ג. זווית הכותרת — איסור קשיח: לא אותה זווית פעמיים ברצף, גם כשהמאגר מוצה');
+console.log(line);
+{
+  // All six angles used; the NEWEST book used the first entry. always0 would
+  // pick that first entry again if the fallback were the full list.
+  const allAngles = TITLE_ANGLES.map(a => ({ titleAngle: a.id }));
+  const d = drawVariety({ storyIdea: '', recent: allAngles, rand: always0 });
+  const last = allAngles[0].titleAngle;
+  if (d.titleAngle && d.titleAngle !== last && TITLE_ANGLES.some(a => a.id === d.titleAngle)) {
+    pass(`המאגר מוצה (כל ${TITLE_ANGLES.length} הזוויות בזיכרון) — הוגרל "${d.titleAngle}", לא "${last}" של הספר הקודם`);
+  } else {
+    fail(`המאגר מוצה והוגרל "${d.titleAngle}" — הספר הקודם קיבל "${last}"`);
+  }
+  // The same ban must hold against an OLD record, stored before the rename.
+  const oldFormat = [{ titlePattern: 'name-verb' },
+    ...TITLE_ANGLES.filter(a => a.id !== 'name-verb').map(a => ({ titleAngle: a.id }))];
+  const d2 = drawVariety({ storyIdea: '', recent: oldFormat, rand: always0 });
+  if (d2.titleAngle && d2.titleAngle !== 'name-verb') {
+    pass(`רשומה ישנה (titlePattern="name-verb") עדיין נספרת לאיסור — הוגרל "${d2.titleAngle}"`);
+  } else {
+    fail(`רשומה ישנה לא כובדה — הוגרל "${d2.titleAngle}" אחרי ספר שקיבל name-verb`);
+  }
+  // And the other direction: with NO memory at all, every angle is reachable.
+  const reachable = new Set();
+  for (let i = 0; i < TITLE_ANGLES.length; i++) {
+    const r = drawVariety({ storyIdea: '', recent: [], rand: seq(i / TITLE_ANGLES.length) });
+    reachable.add(r.titleAngle);
+  }
+  if (reachable.size === TITLE_ANGLES.length) pass(`בלי זיכרון כל ${TITLE_ANGLES.length} הזוויות נגישות — האיסור לא מצמית אף זווית לעד`);
+  else fail(`בלי זיכרון הושגו רק ${reachable.size} זוויות מתוך ${TITLE_ANGLES.length}`);
+}
+
 // ── 2. the customer wins her own field, and only it ─────────────────────────
 console.log(`\n${line}`);
 console.log('2. בקשת הלקוחה גוברת — רק על השדה שהיא קובעת');
@@ -110,11 +148,11 @@ for (const [idea, expectDown, why] of [
   // The fields that are NOT hers must still carry a value — that is the whole
   // point of her second ruling. "Any request cancels the draw" would put us
   // back where we started.
-  const stillDealt = ['obstacle', 'twist', 'titlePattern'].every(f => !!d[f]);
+  const stillDealt = ['obstacle', 'twist', 'titleAngle'].every(f => !!d[f]);
   if (ok && stillDealt) pass(`"${idea}"`); else fail(`"${idea}" — ירדו [${down.join(', ')}], ציפינו [${want.join(', ')}]${stillDealt ? '' : ' · ושדות שאינם שלה לא הוגרלו'}`);
   console.log(`     ${why}`);
   console.log(`     ירדו: ${down.length ? down.map(f => `${f} (${d.standDown[f]})`).join(' | ') : 'שום שדה'}`);
-  console.log(`     עוד הוגרל: מכשול=${d.obstacle} · תפנית=${d.twist} · כותרת=${d.titlePattern}${d.openingPlace ? ` · פתיחה=${d.openingPlace}` : ''}${d.metName ? ` · דמות=${d.metName}` : ''}`);
+  console.log(`     עוד הוגרל: מכשול=${d.obstacle} · תפנית=${d.twist} · זווית כותרת=${d.titleAngle}${d.openingPlace ? ` · פתיחה=${d.openingPlace}` : ''}${d.metName ? ` · דמות=${d.metName}` : ''}`);
 }
 console.log('  שימו לב לכיוון הבטוח: זיהוי המילים משמש רק כדי להוריד הגרלה,');
 console.log('  לעולם לא כדי להפוך את מילות הלקוחה למקום שהקוד בחר בעצמו.');
@@ -124,7 +162,7 @@ console.log(`\n${line}`);
 console.log('3. כלל 16 (ביטחון) מנצח את ההגרלה — ובגיל 6 לא מופיע בכלל');
 console.log(line);
 {
-  const scary = { openingPlace: 'beach', obstacle: 'scary', twist: 'helper', titlePattern: 'one-day', metName: 'שירה', metGender: 'f', standDown: {} };
+  const scary = { openingPlace: 'beach', obstacle: 'scary', twist: 'helper', titleAngle: 'question', metName: 'שירה', metGender: 'f', standDown: {} };
   const at3 = varietyRules(scary, { childAge: 3 });
   const at6 = varietyRules(scary, { childAge: 6 });
   if (at3.includes('Requirement 16')) pass('גיל 3 — הטקסט אומר במפורש שכלל 16 גובר, ושיש לדווח על נטישת המכשול');
@@ -162,7 +200,7 @@ console.log('4. המדידה — חייבת להיות מסוגלת להיכשל
 console.log(line);
 const draw = {
   openingPlace: 'library', obstacle: 'toohigh', twist: 'thirdtry',
-  titlePattern: 'possessive', metName: 'שירה', metGender: 'f', standDown: {},
+  titleAngle: 'quote', metName: 'שירה', metGender: 'f', standDown: {},
 };
 // The stored shape: the draw FLAT, with the writer's echo in a sub-key. This is
 // exactly what server.js writes into generated_book.varietyDraw.
@@ -174,7 +212,7 @@ const obeyed = {
     cast: [{ id: 'shira', nameInStory: 'שירה', role: 'friend' }],
   },
   pages: [{ place: 'lib' }],
-  varietyDraw: stored({ openingPlace: 'library', obstacle: 'toohigh', twist: 'thirdtry', titlePattern: 'possessive', metName: 'שירה', dropped: [] }),
+  varietyDraw: stored({ openingPlace: 'library', obstacle: 'toohigh', twist: 'thirdtry', titleAngle: 'quote', metName: 'שירה', dropped: [] }),
 };
 const ignored = {
   scenePlan: {
@@ -182,23 +220,23 @@ const ignored = {
     cast: [{ id: 'mum', nameInStory: 'אמא', role: 'mother' }],
   },
   pages: [{ place: 'kit' }],
-  varietyDraw: stored({ openingPlace: 'kitchen', obstacle: 'stuck', twist: 'substitute', titlePattern: 'and-object', metName: 'מאיה', dropped: [] }),
+  varietyDraw: stored({ openingPlace: 'kitchen', obstacle: 'stuck', twist: 'substitute', titleAngle: 'twist', metName: 'מאיה', dropped: [] }),
 };
 const silent = { ...ignored, varietyDraw: stored(undefined) };
 const droppedOne = {
   ...obeyed,
-  varietyDraw: stored({ openingPlace: 'library', obstacle: 'toohigh', twist: 'thirdtry', titlePattern: 'possessive', metName: 'שירה', dropped: ['toohigh'] }),
+  varietyDraw: stored({ openingPlace: 'library', obstacle: 'toohigh', twist: 'thirdtry', titleAngle: 'quote', metName: 'שירה', dropped: ['toohigh'] }),
 };
 
 for (const [label, story, wantVerdicts] of [
   ['4א. הכותב ציית — מקום ושם נמדדים בטקסט, השאר בהד', obeyed,
-   { openingPlace: 'ok', metName: 'ok', obstacle: 'echo-only', twist: 'echo-only', titlePattern: 'echo-only' }],
+   { openingPlace: 'ok', metName: 'ok', obstacle: 'echo-only', twist: 'echo-only', titleAngle: 'echo-only' }],
   ['4ב. הכותב התעלם — כל חמשת השדות נכשלים', ignored,
-   { openingPlace: 'miss', metName: 'miss', obstacle: 'miss', twist: 'miss', titlePattern: 'miss' }],
+   { openingPlace: 'miss', metName: 'miss', obstacle: 'miss', twist: 'miss', titleAngle: 'miss' }],
   ['4ג. אין הד בכלל — חייב להיראות ככשל, לא כהצלחה', silent,
-   { openingPlace: 'miss', metName: 'miss', obstacle: 'miss', twist: 'miss', titlePattern: 'miss' }],
+   { openingPlace: 'miss', metName: 'miss', obstacle: 'miss', twist: 'miss', titleAngle: 'miss' }],
   ['4ד. נטישה מוצהרת — לא כשל ולא הצלחה, קטגוריה בפני עצמה', droppedOne,
-   { openingPlace: 'ok', metName: 'ok', obstacle: 'dropped', twist: 'echo-only', titlePattern: 'echo-only' }],
+   { openingPlace: 'ok', metName: 'ok', obstacle: 'dropped', twist: 'echo-only', titleAngle: 'echo-only' }],
 ]) {
   const m = measureVariety(story, draw);
   const got = Object.fromEntries(m.rows.map(r => [r.field, r.verdict]));

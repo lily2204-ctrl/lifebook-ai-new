@@ -94,13 +94,23 @@ export const TWISTS = [
   { id: "scale",      he: "שינוי קנה מידה (קטן/גדול יותר)", en: "a change of scale — much smaller, or much bigger, than expected" },
 ];
 
-export const TITLE_PATTERNS = [
-  { id: "and-object",  he: "{שם} ו{חפץ}",        en: '"{name} and the {object}"' },
-  { id: "possessive",  he: "{חפץ} של {שם}",      en: '"{name}\'s {object}"' },
-  { id: "name-verb",   he: "{שם} {פועל}",        en: '"{name} {does something}" — the name and a verb' },
-  { id: "one-day",     he: "יום אחד ב{מקום}",    en: '"One day at the {place}"' },
-  { id: "and-person",  he: "{שם} ו{דמות}",       en: '"{name} and {the other character}"' },
-  { id: "the-thing",   he: "ה{חפץ} ש{פועל}",     en: '"The {object} that {does something}"' },
+// ── title ANGLES, not patterns — owner ruling 2026-12-15 ─────────────────────
+// The old list dealt the writer a fill-in FORMULA ("{שם} ו{חפץ}"), and a formula
+// filled in is still a formula: the measured books read like one shelf. Her
+// reversal: draw an ANGLE — a direction to write the title from — and let the
+// writer craft a title that could only belong to this story. The two banal
+// formulas ("{שם} ו{חפץ}", "{שם} ו{דמות}") were DELETED entirely, not softened;
+// the other old formulas left with them, because the ruling names exactly these
+// six angles as the closed set. Law 3's title rules (short, age-appropriate)
+// still apply on top, and the child's name is used exactly as entered — the
+// separate first-name wizard field is a later, approved step.
+export const TITLE_ANGLES = [
+  { id: "twist",        he: "תפנית — הכותרת רומזת לתפנית",  en: "the TWIST — the title hints at the story's turning point without giving it away" },
+  { id: "question",     he: "שאלה",                          en: "a QUESTION — the title is a short question that the story answers" },
+  { id: "moment-name",  he: "הרגע של {שם}",                  en: "the hero's MOMENT — the title names the single biggest moment of this story as {name}'s moment" },
+  { id: "magic-moment", he: "רגע קסום בלי שם",               en: "a MAGICAL MOMENT — the title captures the story's most magical image, WITHOUT the child's name in it" },
+  { id: "quote",        he: "ציטוט מתוך הסיפור",             en: "a QUOTE — the title is a short line actually said aloud inside the story" },
+  { id: "name-verb",    he: "{שם} + פועל",                   en: "NAME + VERB — the child's name and a verb of what the child does in this story" },
 ];
 
 // The name of the character the hero MEETS during the story — the slot that in
@@ -224,13 +234,25 @@ export function drawVariety({ storyIdea = "", recent = [], rand = Math.random } 
 
   const obstacle = pick(OBSTACLES, null, "obstacle").value;
   const twist    = pick(TWISTS, null, "twist").value;
-  const title    = pick(TITLE_PATTERNS, null, "titlePattern").value;
+
+  // The title angle does NOT use pick(): its exhausted-pool fallback is the
+  // whole list, and the owner's 2026-12-15 ruling makes the consecutive ban
+  // HARD — never the same angle twice in a row, even when memory has eaten the
+  // pool. So the fallback here still excludes the previous book's angle. Old
+  // books stored the field as "titlePattern"; it is read as well, so a last
+  // book from before the rename still counts for the ban (the one shared id,
+  // "name-verb", would otherwise slip through twice in a row).
+  const takenAngles = new Set(recent.map(r => r?.titleAngle || r?.titlePattern).filter(Boolean));
+  const lastAngle = recent[0]?.titleAngle || recent[0]?.titlePattern || null;
+  let anglePool = TITLE_ANGLES.filter(a => !takenAngles.has(a.id));
+  if (!anglePool.length) anglePool = TITLE_ANGLES.filter(a => a.id !== lastAngle);
+  const titleAngle = anglePool[Math.floor(rand() * anglePool.length)];
 
   return {
     openingPlace: openingPlace?.id || null,
     obstacle: obstacle.id,
     twist: twist.id,
-    titlePattern: title.id,
+    titleAngle: titleAngle.id,
     metName,
     metGender,
     standDown,
@@ -249,14 +271,14 @@ export function varietyRules(draw, { childAge } = {}) {
   const place = byId(OPENING_PLACES, draw.openingPlace);
   const obst  = byId(OBSTACLES, draw.obstacle);
   const twist = byId(TWISTS, draw.twist);
-  const title = byId(TITLE_PATTERNS, draw.titlePattern);
+  const angle = byId(TITLE_ANGLES, draw.titleAngle);
   const young = Number(childAge) < 5;
 
   const lines = [];
   if (place) lines.push(`- The story OPENS in ${place.en}. Page 0 happens there. This is a requirement, not a suggestion, and it is not the place the story has to stay in.`);
   if (obst)  lines.push(`- The real obstacle of the plot is of this kind: ${obst.en}. Write the obstacle the plot actually needs, of that kind.`);
   if (twist) lines.push(`- The twist is of this kind: ${twist.en}.`);
-  if (title) lines.push(`- The title follows this pattern: ${title.en}.`);
+  if (angle) lines.push(`- The title is written from this ANGLE: ${angle.en}. The angle is a direction, not a template — do NOT fill in a formula. Craft a title that could only belong to THIS story. All the usual title rules still apply: short, in words a child of this age knows, and when the angle uses the child's name, use it exactly as given, letter for letter.`);
   if (draw.metName) lines.push(`- The character the hero MEETS during the story (the one marked "metInStory") is called ${draw.metName}, and is a ${draw.metGender === "f" ? "girl/woman" : "boy/man"}. Use exactly this name in the story text and in "nameInStory". Everything else about that character — age, role, what she does to the plot — is yours.`);
   if (!lines.length) return "";
 
@@ -266,7 +288,7 @@ These were drawn for this book before you were called, so that five books in a r
 ${lines.join("\n")}
 - The CUSTOMER'S OWN REQUEST outranks any line above, but only the specific line it decides. If her request fixes the opening place, use hers and keep the drawn obstacle and twist exactly as dealt.
 ${young ? `- Requirement 16 (safety) outranks the drawn obstacle. At age ${childAge} an adult is near in every scene outside the house, and nothing may put the hero in real danger. If the obstacle above cannot be written that way, DROP it, write a different obstacle, and list it in "dropped" below.\n` : ""}- Echo back what you used, so it can be checked:
-  "varietyDraw": { "openingPlace": "${draw.openingPlace || ""}", "obstacle": "${draw.obstacle}", "twist": "${draw.twist}", "titlePattern": "${draw.titlePattern}", "metName": "${draw.metName || ""}", "dropped": [ "the id of anything above you could not use" ] }
+  "varietyDraw": { "openingPlace": "${draw.openingPlace || ""}", "obstacle": "${draw.obstacle}", "twist": "${draw.twist}", "titleAngle": "${draw.titleAngle}", "metName": "${draw.metName || ""}", "dropped": [ "the id of anything above you could not use" ] }
   Copy the ids exactly as written. If you dropped one, still copy its id and add it to "dropped" — never silently change an id to the thing you did instead.`;
 }
 
@@ -280,7 +302,7 @@ function normEcho(e) {
     openingPlace: str(o.openingPlace),
     obstacle: str(o.obstacle),
     twist: str(o.twist),
-    titlePattern: str(o.titlePattern),
+    titleAngle: str(o.titleAngle),
     metName: str(o.metName),
     dropped: (Array.isArray(o.dropped) ? o.dropped : []).map(str).filter(Boolean),
   };
@@ -342,7 +364,7 @@ export function measureVariety(story, draw) {
   for (const [field, he, list] of [
     ["obstacle", "סוג המכשול", OBSTACLES],
     ["twist", "סוג התפנית", TWISTS],
-    ["titlePattern", "תבנית הכותרת", TITLE_PATTERNS],
+    ["titleAngle", "זווית הכותרת", TITLE_ANGLES],
   ]) {
     const want = byId(list, draw[field]);
     const dropped = echo.dropped.includes(draw[field]);
