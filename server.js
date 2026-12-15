@@ -3024,10 +3024,9 @@ async function runBookGeneration(bookId, opts = {}) {
           const writingRules = law3Rules(childAge, childGender, bookLanguage, childName);
 
           // ── Law 4, wizard only ────────────────────────────────────────────
-          // The standard in force. For ages 2-4 it is one of two candidate
-          // standards the owner has not chosen between yet; opts.law4Variant
-          // selects which, so the two test books can differ in nothing else.
-          law4 = law4Standard(childAge, opts.law4Variant || "narrow");
+          // The standard in force, by age. Both age bands are settled (owner
+          // ruling 2026-12-15 closed the 2-4 experiment on arm א).
+          law4 = law4Standard(childAge);
           // The customer's request beats the standard — but only when somebody
           // says so explicitly. shouldWarnAboutSinglePlace only WARNS, because
           // no check can tell "it starts at home" from "keep it all at home",
@@ -3817,7 +3816,7 @@ async function runBookGeneration(bookId, opts = {}) {
           law4SinglePlace = book.generatedBook.law4SinglePlace === true;
           console.log(`generate-full [${bookId}]: resume — law 4 read from the stored book (standard declared)`);
         } else if (hasCastLooks) {
-          law4 = law4Standard(childAge, opts.law4Variant || "narrow");
+          law4 = law4Standard(childAge);
           console.log(`generate-full [${bookId}]: resume — law 4 recovered from the stored cast (${storedPlan.cast.length} entries). This book predates the stored standard, so the age standard is used.`);
         } else {
           console.log(`generate-full [${bookId}]: resume — no law 4 cast in the stored book; secondary-character looks will not be spliced.`);
@@ -4569,11 +4568,10 @@ app.post("/api/books/:bookId/generate-full", async (req, res) => {
     // this codebase is supposed to make loud. So it stays off unless a local
     // run deliberately turns it on.
     dumpPromptsOnly: process.env.ALLOW_PROMPT_DUMP === "true" && req.body?.dumpPromptsOnly === true,
-    // Law 4, ages 2-4: the standard is NOT settled. The arm is therefore chosen
-    // explicitly per run — "narrow" = 3 places / up to 4 consecutive pages,
-    // "wide" = 4 places / up to 3 — and never guessed from the age. Ignored
-    // from age 5, where law4Standard returns the approved standard regardless.
-    law4Variant: req.body?.law4Variant === "wide" ? "wide" : "narrow",
+    // Law 4: the standard is settled for both age bands (owner ruling
+    // 2026-12-15 — ages 2-4 get arm א: 3 places, up to 4 consecutive pages).
+    // law4Standard(childAge) decides by age alone; the per-run variant knob
+    // was deleted with the ruling.
     // "The customer's request beats the standard" — but only when she actually
     // made it. This is an explicit flag, never inferred from the story idea:
     // shouldWarnAboutSinglePlace() only warns into the log. When it is set the
