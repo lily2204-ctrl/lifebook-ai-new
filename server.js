@@ -1005,6 +1005,36 @@ async function updateBookField(bookId, patch) {
   if (error) throw error;
 }
 
+// ─── Atomic unlock claim — owner ruling 2026-12-15 (group א) ─────────────────
+// Exactly ONE caller per book may win the unlock. The .eq("purchase_unlocked",
+// false) filter makes the UPDATE conditional inside Postgres itself: two
+// parallel unlocks race on the same row, Postgres serializes them with its row
+// lock, the first sets the flag, the second matches zero rows. The winner —
+// and only the winner — sends the two emails. A replay (same order fired
+// twice, or a second format bought later) loses the claim and sends nothing.
+//
+// .select("book_id") is deliberate and narrow: it returns ONLY the key, never
+// an image column, so the "no .select() on large data" rule is not violated —
+// that rule exists because SELECT dragged 20MB base64 rows back; one uuid
+// does not.
+//
+// Returns true iff THIS call flipped the book from locked to unlocked.
+async function claimUnlock(bookId, extraPatch = {}) {
+  const dbPatch = patchToDbFields({
+    paymentStatus:    "paid",
+    purchaseUnlocked: true,
+    ...extraPatch,
+  });
+  const { data, error } = await supabase
+    .from("books")
+    .update(dbPatch)
+    .eq("book_id", bookId)
+    .eq("purchase_unlocked", false)
+    .select("book_id");
+  if (error) throw error;
+  return (data || []).length === 1;
+}
+
 // ─── Generation status — supreme illustration law 1.2 ───────────────────────
 // A book is "complete" only when every illustration exists, cover included.
 // Replaces fixed-bug #48, which tolerated up to 2 missing images and emailed
@@ -2264,39 +2294,47 @@ app.post("/webhooks/lemonsqueezy", async (req, res) => {
         return;
       }
 
-      console.log(`[LS Webhook] unlocking book ${bookId}...`);
+      console.log(`[LS Webhook] claiming unlock for book ${bookId}...`);
 
-      // Unlock book + update customerEmail with verified LS email (if present)
-      // This fixes the case where the wizard email was blank or wrong
-      const unlockPatch = {
-        paymentStatus:    "paid",
-        purchaseUnlocked: true,
-        stripeSessionId:  orderId   // reusing existing DB column for LS order ID
-      };
-      if (lsUserEmail) unlockPatch.customerEmail = lsUserEmail;
-      await updateBookField(bookId, unlockPatch);
-      console.log(`[LS Webhook] ✅ book ${bookId} unlocked via LemonSqueezy order ${orderId}${lsUserEmail ? ` — customerEmail updated to: ${lsUserEmail}` : ""}`);
+      // Atomic claim (owner ruling 2026-12-15, group א): only the caller that
+      // actually flips the flag sends emails. The verified LS email rides on
+      // the winning claim — it fixes the case where the wizard email was blank.
+      const extraPatch = { stripeSessionId: orderId };  // reusing existing DB column for LS order ID
+      if (lsUserEmail) extraPatch.customerEmail = lsUserEmail;
+      const won = await claimUnlock(bookId, extraPatch);
 
       // Use getBook — need fullImages to check if generation was already complete
       const paidBook = await getBook(bookId);
       if (!paidBook) {
-        console.error(`[LS Webhook] could not fetch book after unlock: ${bookId}`);
+        console.error(`[LS Webhook] could not fetch book after unlock claim: ${bookId}`);
         return;
       }
 
-      await sendPaymentConfirmationEmail(paidBook);
-      console.log(`[LS Webhook] payment confirmation email sent to: ${paidBook.customerEmail || "(no email)"}`);
+      if (won) {
+        console.log(`[LS Webhook] ✅ book ${bookId} unlocked via LemonSqueezy order ${orderId}${lsUserEmail ? ` — customerEmail updated to: ${lsUserEmail}` : ""}`);
+        await sendPaymentConfirmationEmail(paidBook);
+        console.log(`[LS Webhook] payment confirmation email sent to: ${paidBook.customerEmail || "(no email)"}`);
+      } else {
+        console.log(`[LS Webhook] book ${bookId} was already unlocked — replay or parallel unlock; no emails from this call`);
+      }
 
       // Law 1.2: every illustration must exist, cover included. The old
       // `pages.length - 2` tolerance (fixed-bug #48) is gone — see
       // missingIllustrations(). If anything is missing the email is not sent
       // here; generate-full STEP 5 decides between "ready" and "failed".
+      //
+      // The missing check runs even on a lost claim ON PURPOSE: a replay of a
+      // paid-but-stranded book is a second chance to rescue it, and
+      // resumeAfterPayment is idempotent (it measures before it draws, and an
+      // in-process guard blocks doubles).
       const missing = missingIllustrations(paidBook);
       console.log(`[LS Webhook] book ${bookId} — missing=${missing.length ? missing.join(",") : "nothing"}`);
       if (!missing.length) {
-        console.log(`[LS Webhook] book ${bookId} was complete at payment time — sending book ready email`);
-        await sendBookReadyEmail(paidBook);
-        console.log(`[LS Webhook] book ready email sent ✅`);
+        if (won) {
+          console.log(`[LS Webhook] book ${bookId} was complete at payment time — sending book ready email`);
+          await sendBookReadyEmail(paidBook);
+          console.log(`[LS Webhook] book ready email sent ✅`);
+        }
       } else {
         // The fourth and last unlock path. Legacy orders only, but the split
         // leaves every unpaid book three illustrations short, so all four have
@@ -2486,30 +2524,37 @@ app.post("/webhooks/shopify", async (req, res) => {
       // and behaves like printed (it always granted both).
       const hasPrint = (format === "printed" || format === "bundle");
 
-      // ── Digital track (ALL formats): unlock + the two-email path ──
+      // ── Digital track (ALL formats): atomic claim + the two-email path ──
+      // Owner ruling 2026-12-15 (group א): claimUnlock wins exactly once per
+      // book, so a replayed webhook or two parallel deliveries of the same
+      // order send ZERO duplicate emails.
       {
-        const unlockPatch = {
-          paymentStatus:    "paid",
-          purchaseUnlocked: true,
-          stripeSessionId:  orderId   // reusing existing DB column for Shopify order ID
-        };
-        if (shopifyEmail) unlockPatch.customerEmail = shopifyEmail;
-        await updateBookField(bookId, unlockPatch);
-        console.log(`[Shopify Webhook] book ${bookId} unlocked via Shopify order ${orderId}`);
+        const extraPatch = { stripeSessionId: orderId };  // reusing existing DB column for Shopify order ID
+        if (shopifyEmail) extraPatch.customerEmail = shopifyEmail;
+        const won = await claimUnlock(bookId, extraPatch);
 
         const paidBook = await getBook(bookId);
         if (!paidBook) {
-          console.error(`[Shopify Webhook] could not fetch book after unlock: ${bookId}`);
+          console.error(`[Shopify Webhook] could not fetch book after unlock claim: ${bookId}`);
         } else {
-          await sendPaymentConfirmationEmail(paidBook);
-          console.log(`[Shopify Webhook] payment confirmation email sent`);
+          if (won) {
+            console.log(`[Shopify Webhook] book ${bookId} unlocked via Shopify order ${orderId}`);
+            await sendPaymentConfirmationEmail(paidBook);
+            console.log(`[Shopify Webhook] payment confirmation email sent`);
+          } else {
+            console.log(`[Shopify Webhook] book ${bookId} was already unlocked — replay or parallel unlock; no emails from this call`);
+          }
 
           // Law 1.2 — all illustrations or nothing. See missingIllustrations().
+          // Checked even on a lost claim: a replay of a paid-but-stranded book
+          // is a rescue opportunity, and resumeAfterPayment is idempotent.
           const missing = missingIllustrations(paidBook);
           console.log(`[Shopify Webhook] missing=${missing.length ? missing.join(",") : "nothing"}`);
           if (!missing.length) {
-            await sendBookReadyEmail(paidBook);
-            console.log(`[Shopify Webhook] book ready email sent`);
+            if (won) {
+              await sendBookReadyEmail(paidBook);
+              console.log(`[Shopify Webhook] book ready email sent`);
+            }
           } else {
             // The payment split (owner ruling 2026-12-10) makes this the normal
             // case, not the exception: an unpaid book deliberately stops after
@@ -2555,35 +2600,39 @@ app.post("/webhooks/gumroad", express.urlencoded({ extended: false, limit: "25mb
         return;
       }
 
-      console.log(`[Gumroad Webhook] unlocking book ${bookId}...`);
+      console.log(`[Gumroad Webhook] claiming unlock for book ${bookId}...`);
 
-      const unlockPatch = {
-        paymentStatus:    "paid",
-        purchaseUnlocked: true,
-        stripeSessionId:  saleId  // reusing existing column for Gumroad sale ID
-      };
-      if (email) unlockPatch.customerEmail = email;
-
-      await updateBookField(bookId, unlockPatch);
-      console.log(`[Gumroad Webhook] ✅ book ${bookId} unlocked${email ? ` — customerEmail: ${email}` : ""}`);
+      // Atomic claim — owner ruling 2026-12-15 (group א). See claimUnlock().
+      const extraPatch = { stripeSessionId: saleId };  // reusing existing column for Gumroad sale ID
+      if (email) extraPatch.customerEmail = email;
+      const won = await claimUnlock(bookId, extraPatch);
 
       const paidBook = await getBook(bookId);
       if (!paidBook) {
-        console.error(`[Gumroad Webhook] could not fetch book after unlock: ${bookId}`);
+        console.error(`[Gumroad Webhook] could not fetch book after unlock claim: ${bookId}`);
         return;
       }
 
-      await sendPaymentConfirmationEmail(paidBook);
-      console.log(`[Gumroad Webhook] payment confirmation email sent to: ${paidBook.customerEmail || "(no email)"}`);
+      if (won) {
+        console.log(`[Gumroad Webhook] ✅ book ${bookId} unlocked${email ? ` — customerEmail: ${email}` : ""}`);
+        await sendPaymentConfirmationEmail(paidBook);
+        console.log(`[Gumroad Webhook] payment confirmation email sent to: ${paidBook.customerEmail || "(no email)"}`);
+      } else {
+        console.log(`[Gumroad Webhook] book ${bookId} was already unlocked — replay or parallel unlock; no emails from this call`);
+      }
 
       // Law 1.2 — all illustrations or nothing. See missingIllustrations().
+      // Checked even on a lost claim: resumeAfterPayment is idempotent and a
+      // replay of a paid-but-stranded book is a rescue opportunity.
       const missing = missingIllustrations(paidBook);
       console.log(`[Gumroad Webhook] book ${bookId} — missing=${missing.length ? missing.join(",") : "nothing"}`);
 
       if (!missing.length) {
-        console.log(`[Gumroad Webhook] book ${bookId} was complete at payment time — sending book ready email`);
-        await sendBookReadyEmail(paidBook);
-        console.log(`[Gumroad Webhook] book ready email sent ✅`);
+        if (won) {
+          console.log(`[Gumroad Webhook] book ${bookId} was complete at payment time — sending book ready email`);
+          await sendBookReadyEmail(paidBook);
+          console.log(`[Gumroad Webhook] book ready email sent ✅`);
+        }
       } else {
         // Same continuation as the Shopify path — see resumeAfterPayment().
         // This webhook serves legacy orders only, but a legacy order that pays
@@ -2597,37 +2646,45 @@ app.post("/webhooks/gumroad", express.urlencoded({ extended: false, limit: "25mb
   })();
 });
 
-// ─── Unlock endpoint (manual / dev) ──────────────────────────────────────────
-app.post("/api/books/:bookId/unlock", async (req, res) => {
+// ─── Unlock endpoint (owner-only) ────────────────────────────────────────────
+// Owner ruling 2026-12-15 (group א): this was the open door — anyone with a
+// bookId could POST here and get a paid book for free. It is now behind the
+// same admin JWT as the print approval station (requireAdminAuth: 503 when no
+// ADMIN_JWT_SECRET is configured, 401 without/with a bad token). The owner
+// path is login → Bearer token, exactly like print-orders.html.
+app.post("/api/books/:bookId/unlock", requireAdminAuth, async (req, res) => {
   try {
-    const updated = await updateBook(req.params.bookId, {
-      paymentStatus:    "paid",
-      purchaseUnlocked: true
-    });
-    if (!updated) return res.status(404).json({ status: "error", message: "Book not found" });
+    // Atomic claim — see claimUnlock(). A second unlock of the same book (or
+    // two parallel ones) loses the claim and sends zero emails.
+    const won = await claimUnlock(req.params.bookId);
+    const unlockedBook = await getBook(req.params.bookId);
+    if (!unlockedBook) return res.status(404).json({ status: "error", message: "Book not found" });
 
     try {
-      const unlockedBook = await getBook(req.params.bookId);
-      // Send payment confirmation
-      await sendPaymentConfirmationEmail(unlockedBook);
-      // If book already fully generated, also send book ready email.
       // Law 1.2 — cover counts too. See missingIllustrations().
       const stillMissing = missingIllustrations(unlockedBook);
-      if (!stillMissing.length) {
-        await sendBookReadyEmail(unlockedBook);
-        console.log(`Unlock: both emails sent to ${unlockedBook?.customerEmail}`);
+      if (won) {
+        await sendPaymentConfirmationEmail(unlockedBook);
+        if (!stillMissing.length) {
+          await sendBookReadyEmail(unlockedBook);
+          console.log(`Unlock: both emails sent to ${unlockedBook?.customerEmail}`);
+        }
       } else {
+        console.log(`Unlock: book ${req.params.bookId} was already unlocked — replay; no emails from this call`);
+      }
+      if (stillMissing.length) {
         // The manual unlock is also a payment as far as the split is concerned
         // — it is the route a local or recovered book takes to its last ten
-        // illustrations. See resumeAfterPayment().
-        console.log(`Unlock: payment confirmation sent; ${stillMissing.length} illustration(s) missing — starting the post-payment continuation`);
+        // illustrations. Runs even on a lost claim: resumeAfterPayment is
+        // idempotent, and a stranded paid book deserves the rescue.
+        console.log(`Unlock: ${stillMissing.length} illustration(s) missing — starting the post-payment continuation`);
         resumeAfterPayment(req.params.bookId, "manual unlock");
       }
     } catch (emailErr) {
       console.error("Failed to send emails on unlock:", emailErr.message);
     }
 
-    return res.json({ status: "ok", book: updated });
+    return res.json({ status: "ok", alreadyUnlocked: !won, book: unlockedBook });
   } catch (err) {
     return res.status(500).json({ status: "error", message: err?.message || "Failed to unlock book" });
   }
