@@ -86,7 +86,7 @@ document.addEventListener("DOMContentLoaded", async function() {
   var config = {
     shopifyStore: "https://lifebooksil.com",
     variants: { digital: "51011956375798", printed: "", bundle: "" },
-    prices:   { digital: 89, printed: 129, bundle: 149 }
+    prices:   { digital: 79, printed: 119, bundle: 149 }
   };
 
   var payBtn  = document.getElementById("shopifyPayBtn");
@@ -139,7 +139,7 @@ document.addEventListener("DOMContentLoaded", async function() {
 
   if (payBtn) {
     payBtn.addEventListener("click", function() {
-      var price = config.prices[selectedFormat] || 89;
+      var price = config.prices[selectedFormat] || 79;
       if (typeof gtag === "function") gtag("event", "proceed_to_payment", { value: price, currency: "ILS", format: selectedFormat });
       if (typeof ttq !== "undefined") ttq.track("InitiateCheckout", { content_name: "book", value: price, currency: "ILS" });
     });
