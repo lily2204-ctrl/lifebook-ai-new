@@ -128,7 +128,11 @@ export const SIDE_NAMES = {
 // own choosing — it only notices that she already chose, and keeps quiet.
 const PLACE_WORDS = [
   "מטבח", "חצר", "גינה", "גן שעשועים", "חדר שינה", "מרפסת", "מדרגות", "מכולת",
-  "חוף", "ים", "שביל", "אמבטיה", "מכונית", "אוטו", "חווה", "ספרי", "יער",
+  // "ספרי" was a stem meant to catch ספרייה/ספריה; under whole-word matching a
+  // stem matches nothing, so the real forms stand here instead — and "ספרים"
+  // (books, not a place) no longer trips it.
+  "חוף", "ים", "שביל", "אמבטיה", "מכונית", "אוטו", "חווה", "יער",
+  "ספרייה", "ספריה", "ספריית",
   "שוק", "סבא", "סבתא", "רכבת", "פארק", "בריכה", "גן הילדים", "גן ילדים",
   "beach", "kitchen", "garden", "farm", "library", "forest", "market", "station",
 ];
@@ -136,7 +140,49 @@ const PLACE_WORDS = [
 // relation words catch "עם אחותו", "החבר שלו דני".
 const CAST_WORDS = ["בשם", "אחות", "אחיו", "אח שלו", "אח שלה", "חבר", "חברה", "בן דוד", "בת דודה", "שכן", "שכנה"];
 
-const hit = (text, words) => words.filter(w => String(text || "").includes(w));
+// ── whole words, not substrings — owner bug report 2026-12-15 ───────────────
+// Book 89772dbd forfeited the opening-place draw with the reason "הלקוחה כבר
+// קבעה מקום (ים)" on a request that never mentions the sea: the two letters sat
+// inside "פילים" and "חיים". `includes()` cannot hold a Hebrew word list.
+//
+// What replaces it is token matching that still honours how Hebrew glues words:
+//   · prefix stack — ו, ש/כש, ב/ל/מ/כ, ה in their legal order — so "בים",
+//     "לים", "מהים" and "כשהגינה" still count as the customer naming a place;
+//   · for the CAST words only, one possessive suffix — "אחותו", "חברה שלו" —
+//     because the old substring behaviour caught those and losing them would
+//     widen the draw where she already chose.
+// The prefix stack is a real grammar, not "any letters from the set": under the
+// loose version "כלבים" (dogs) parses as כ+ל+ב+ים and stands the draw down on a
+// sea that is not there — the exact bug again, one layer deeper.
+//
+// Two residents look like prefix+word and are blocked by name: "מים" (water)
+// and "שים" (put) both parse as a legal prefix + "ים". The stated price: a
+// customer who writes the bare word "מים" as a place gets a drawn opening place
+// anyway — the safe direction, a draw that runs, not a forfeit on a ghost.
+const HEB_PREFIX_STACK = /^ו?(?:כש|ש)?[בלמכ]?ה?$/;
+const PREFIX_LOOKALIKES = new Set(["מים", "שים", "לחבר", "מחבר"]);
+const POSSESSIVE_SUFFIXES = ["ו", "ה", "י", "ך", "נו", "כם", "כן", "ם", "ן"];
+const tokenise = (t) => String(t || "").toLowerCase().split(/[^a-z\u05d0-\u05ea]+/).filter(Boolean);
+function coreMatches(tok, word) {
+  if (tok === word) return true;
+  if (!tok.endsWith(word) || PREFIX_LOOKALIKES.has(tok)) return false;
+  return HEB_PREFIX_STACK.test(tok.slice(0, tok.length - word.length));
+}
+function tokenMatches(tok, word, suffixes) {
+  if (coreMatches(tok, word)) return true;
+  if (!suffixes) return false;
+  return POSSESSIVE_SUFFIXES.some((s) => tok.length > s.length && tok.endsWith(s) && coreMatches(tok.slice(0, -s.length), word));
+}
+const hit = (text, words, { suffixes = false } = {}) => {
+  const toks = tokenise(text);
+  return words.filter((w) => {
+    const parts = String(w).toLowerCase().split(/\s+/);
+    for (let i = 0; i + parts.length <= toks.length; i++) {
+      if (parts.every((p, j) => tokenMatches(toks[i + j], p, suffixes))) return true;
+    }
+    return false;
+  });
+};
 
 // ── the draw itself ─────────────────────────────────────────────────────────
 // `recent` is the last few draws, newest first, exactly as recentVarietyDraws()
@@ -155,7 +201,7 @@ export function drawVariety({ storyIdea = "", recent = [], rand = Math.random } 
   };
 
   const placeHits = hit(storyIdea, PLACE_WORDS);
-  const castHits  = hit(storyIdea, CAST_WORDS);
+  const castHits  = hit(storyIdea, CAST_WORDS, { suffixes: true });
   const standDown = {};
 
   let openingPlace = null;
