@@ -447,12 +447,21 @@ function showGenerationFailed(reason) {
   a.style.cssText = 'display:inline-block;margin-top:10px;font-weight:700;color:#7a2e23;';
   box.appendChild(strong); box.appendChild(p); box.appendChild(a);
   if (reason) {
-    // The real reason, small but present — truth over polish. textContent on
-    // purpose: the string can carry model-derived words.
+    // The real reason, kept but FOLDED (owner order 2026-12-15): a customer
+    // sees only the friendly message and the retry link; the English technical
+    // detail sits collapsed behind "פרטים טכניים" for the owner's eye. Truth
+    // stays on the page — it just stops being the first thing a parent reads.
+    // textContent on purpose: the string can carry model-derived words.
+    var det = document.createElement('details');
+    det.style.cssText = 'margin-top:8px;font-size:11px;color:#a06a60;';
+    var sum = document.createElement('summary');
+    sum.textContent = 'פרטים טכניים';
+    sum.style.cssText = 'cursor:pointer;opacity:0.75;';
     var r = document.createElement('div');
-    r.style.cssText = 'margin-top:8px;font-size:11px;color:#a06a60;direction:rtl;';
+    r.style.cssText = 'margin-top:4px;direction:ltr;text-align:left;word-break:break-word;';
     r.textContent = reason;
-    box.appendChild(r);
+    det.appendChild(sum); det.appendChild(r);
+    box.appendChild(det);
   }
 
   if (!previewShown) {

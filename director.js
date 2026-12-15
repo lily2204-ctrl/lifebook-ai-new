@@ -208,7 +208,7 @@ export { DEEDS, normaliseObject, sameObject, normaliseSpot, sameSpot };
 // lotteries, because the kinds are remembered across books the same way the
 // opening places are: what recent books leaned on, the next book is told to
 // avoid. This file only counts them.
-import { BACKGROUND_KINDS } from "./variety.js";
+import { BACKGROUND_KINDS, canonicalBackgroundKind } from "./variety.js";
 export { BACKGROUND_KINDS };
 
 // How the figures are ARRANGED in the frame. This is the one that catches
@@ -283,6 +283,10 @@ export const MAX_SAME_STAGING = 3;
 export const MAX_SAME_POSE = 4;
 // Her rule, kept although it never fired on 58ed6731 (its longest run was 3):
 // a book that spends four pages in one room has stopped travelling.
+// Since 2026-12-15 this is the DEFAULT only: measureDirection takes the book's
+// own law-4 `maxConsecutive` (age 2–4 arm א legally allows 4), and this value
+// covers callers that pass no standard. See the place-run check for the book
+// that died in the gap between the two numbers.
 export const MAX_CONSECUTIVE_PLACE = 3;
 
 // ── the central object, open but normalised ────────────────────────────────
@@ -597,7 +601,12 @@ export function parseDirection(data) {
       hands:             str(p?.hands),
       backgroundLife:    str(p?.backgroundLife),
       backgroundLifeScale: /^large$/i.test(str(p?.backgroundLifeScale)) ? "large" : (/^small$/i.test(str(p?.backgroundLifeScale)) ? "small" : ""),
-      backgroundLifeKind: str(p?.backgroundLifeKind).toLowerCase(),
+      // Canonicalised at the door (2026-12-15, book 392df674): "a adult…" is
+      // the list's "an adult…" with a missed article, not an invented kind.
+      // Everything downstream — the gate, the caps, the stored varietyDraw,
+      // the owner's plan — sees the canonical key. A phrase that matches no
+      // key passes through untouched and fails the gate with its own words.
+      backgroundLifeKind: canonicalBackgroundKind(str(p?.backgroundLifeKind).toLowerCase()),
       sideStory:         str(p?.sideStory),
       imagination:       p?.imagination === true,
       imaginationDetail: str(p?.imaginationDetail),
@@ -704,7 +713,7 @@ const HEBREW_CHARS = /[\u0590-\u05FF]/;
 // draw does not own. When `sideAnimal` IS passed, the echo checks fire: the
 // drawn name and type are facts, and the director copying them back wrong is
 // exactly the kind of certainty a gate is allowed to block on.
-export function measureDirection(story, direction, { sideAnimal = null } = {}) {
+export function measureDirection(story, direction, { sideAnimal = null, maxConsecutivePlace = MAX_CONSECUTIVE_PLACE } = {}) {
   const pages = story?.pages || [];
   const dpages = direction?.pages || [];
   const failures = [];
@@ -862,17 +871,26 @@ export function measureDirection(story, direction, { sideAnimal = null } = {}) {
 
   // The place run. Read off the WRITER's page.place, not off anything the
   // director declares — the director does not choose where a page happens.
+  //
+  // Measured against the BOOK's law-4 standard, not a constant of this file
+  // (2026-12-15, book 392df674): an age-2–4 arm-א book is TOLD it may spend 4
+  // consecutive pages in a place, wrote exactly 4, passed the story gate — and
+  // then died here against a hardcoded 3, deterministically, on both attempts,
+  // because the retry regenerates the direction and never the places. Two
+  // gates measuring one rule by two numbers is not a safety net; it is a trap.
+  // The caller passes the same `maxConsecutive` the writer was given; the
+  // default of MAX_CONSECUTIVE_PLACE covers callers with no standard at all.
   let runStart = 0;
   const longRuns = [];
   for (let i = 1; i <= pages.length; i++) {
     const same = i < pages.length && pages[i].place && pages[i].place === pages[runStart].place;
     if (!same) {
       const len = i - runStart;
-      if (len > MAX_CONSECUTIVE_PLACE) longRuns.push(`עמ' ${runStart}–${i - 1} (${len} עמודים ב-"${pages[runStart].place}")`);
+      if (len > maxConsecutivePlace) longRuns.push(`עמ' ${runStart}–${i - 1} (${len} עמודים ב-"${pages[runStart].place}")`);
       runStart = i;
     }
   }
-  if (longRuns.length) failures.push(`יותר מ-${MAX_CONSECUTIVE_PLACE} עמודים רצופים באותו מקום: ${longRuns.join(", ")}`);
+  if (longRuns.length) failures.push(`יותר מ-${maxConsecutivePlace} עמודים רצופים באותו מקום: ${longRuns.join(", ")}`);
 
   // 1c. the cover and the page it was taken from.
   const coverFrom = Number(story?.coverFromPage);
@@ -917,7 +935,10 @@ export function measureDirection(story, direction, { sideAnimal = null } = {}) {
     .filter(([, d]) => d.backgroundLife && d.backgroundLifeKind && !(d.backgroundLifeKind in BACKGROUND_KINDS))
     .map(([i, d]) => `עמ' ${i} ("${d.backgroundLifeKind}")`);
   if (badKind.length) {
-    failures.push(`סוג חיי רקע שאינו ברשימה: ${badKind.join(", ")}`);
+    // The failure string doubles as the retry feedback (server.js appends the
+    // failures to the retry prompt), so it quotes the legal keys word for word
+    // — owner order 2026-12-15, after the retry repeated the same near-miss.
+    failures.push(`סוג חיי רקע שאינו ברשימה: ${badKind.join(", ")} — the legal kinds, word for word: ${Object.keys(BACKGROUND_KINDS).map(k => `"${k}"`).join(", ")}`);
   }
   const kindGroups = capped(
     d => (d.backgroundLife && d.backgroundLifeKind in BACKGROUND_KINDS ? d.backgroundLifeKind : ""),
