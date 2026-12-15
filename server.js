@@ -403,14 +403,25 @@ const STYLE_UNIFORMITY_REAL =
 // STYLE_LOCK strings — approved by the owner's eye, 2026-12-02, against the
 // reference photo and the fictional stand-in at 1024×1536. Do not soften or
 // change. Each entry is the STYLE ONLY; the shared rules above are appended.
+// 2026-12-15 (owner ruling 3): fantasy v2 approved by eye; watercolor swept
+// with the same cure; the old "exactly as in the reference photo" sentence
+// survives ONLY in truetophoto, where photographic likeness IS the style.
 const STYLE_LOCK = {
   watercolor:
+    // Version 2, 2026-12-15 — same sweep as fantasy (owner order: all five
+    // styles clean of the old photo-pointer phrasing). The old ending "exactly
+    // as in the reference photo" is the sentence the model obeys over the
+    // style; replaced with the scandi/fantasy cure.
     "A soft watercolor children's storybook illustration, gentle hand-painted " +
     "style with visible watercolor textures, soft muted colors, consistent " +
-    "character design. Keep the child's face, age, features and identity " +
-    "exactly as in the reference photo, and keep them consistent and identical " +
-    "across every illustration in the book. Hand-painted watercolor look, " +
-    "NOT 3D, NOT photorealistic, NOT a photo.",
+    "character design. " +
+    "Draw the child's face in this same hand-painted watercolor style: painted features, " +
+    "soft watercolor shading, NO photographic rendering of the face, NO realistic skin " +
+    "detail. Within that watercolor style the child must still be recognised immediately " +
+    "as the child in the reference — same hair colour, texture, length and style, same " +
+    "skin tone, same overall face shape and the same apparent age. The style decides how " +
+    "the face is drawn; the reference decides which child it is. " +
+    "Hand-painted watercolor look, NOT 3D, NOT photorealistic, NOT a photo.",
   soft3d:
     // Opens on the SCENE, not on the child. "Transform this into a character"
     // read as an instruction to convert the reference portrait into a figure,
@@ -438,10 +449,20 @@ const STYLE_LOCK = {
     "NOT a painting, NOT watercolor, NOT a photo. " +
     "Keep the child's facial identity, features and hairstyle from the reference.",
   fantasy:
-    "A magical fantasy children\u0027s storybook illustration, enchanted glowing atmosphere, " +
-    "sparkles and soft golden light, rich jewel-tone colors, dreamy painterly rendering, " +
-    "consistent character design. Keep the child\u0027s face, age, features and identity " +
-    "exactly as in the reference photo, identical across every illustration. " +
+    // Version 2, approved 2026-12-15 — the scandi cure applied to fantasy.
+    // Version 1 ended "keep the child's face... exactly as in the reference
+    // photo", and the model obeyed that over the style: a photographically
+    // rendered face inside a painterly scene. Same ruling as scandi: the STYLE
+    // decides how the face is drawn, the REFERENCE decides which child it is.
+    "A magical fantasy children's storybook illustration: enchanted glowing atmosphere, " +
+    "sparkles and soft golden magical light, rich jewel-tone colors, dreamy painterly " +
+    "rendering with visible brushwork, consistent character design. " +
+    "Draw the child's face in this same painterly fantasy style: painted features, soft " +
+    "brushwork shading, NO photographic rendering of the face, NO realistic skin detail. " +
+    "Within that painterly style the child must still be recognised immediately as the child " +
+    "in the reference — same hair colour, texture, length and style, same skin tone, same " +
+    "overall face shape and the same apparent age. The style decides how the face is drawn; " +
+    "the reference decides which child it is. " +
     "NOT 3D render, NOT photorealistic, NOT a photo.",
   scandi:
     // Version 2, approved by eye 2026-12-02. Version 1 ended "keep the child's
