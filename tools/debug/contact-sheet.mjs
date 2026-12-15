@@ -46,6 +46,7 @@ import fs from "fs";
 import path from "path";
 import { ANGLES, STAGINGS, POSES, LIGHTS, DARK_LIGHTS } from "../../director.js";
 import { DEEDS, COVER_ANGLES } from "../../law4.js";
+import { SIDE_ANIMALS, OPENING_PLACES } from "../../variety.js";
 import { fingerprint, allPairs, whyHe } from "./_imagesim.mjs";
 
 const bookId = process.argv[2];
@@ -79,6 +80,39 @@ const sideName = dir.sideStory?.nameHe || dir.sideStory?.name || "סיפור-ה�
 
 const coverFrom = story.coverFromPage;
 const coverAngle = String(story.coverAngle || "").trim().toLowerCase();
+
+// ── owner order 2026-12-15: the sheet carries the words, not only the axes ───
+// Two additions, both hers. The page TEXT under each picture — the story line
+// the picture must obey, so "the picture ignored the words" is checkable on one
+// surface. And the LOTTERY line in the header — which animal and which name the
+// draw gave, and what it stood down on and WHY, verbatim. The stand-down reason
+// is printed in full because the 2026-12-15 bug ("ים" found inside "פילים")
+// lived exactly in that sentence; a sheet that summarised it would have hidden
+// the bug from the one eye that caught it.
+const wrapHe = (s, width, maxLines) => {
+  const words = String(s || "").split(/\s+/).filter(Boolean);
+  const out = [];
+  let cur = "";
+  for (const w of words) {
+    const next = cur ? `${cur} ${w}` : w;
+    if (next.length > width && cur) { out.push(cur); cur = w; }
+    else cur = next;
+  }
+  if (cur) out.push(cur);
+  if (out.length > maxLines) { out.length = maxLines; out[maxLines - 1] += " …"; }
+  return out;
+};
+const vd = story.varietyDraw || {};
+const animalHe = SIDE_ANIMALS.find(a => a.id === vd.sideAnimal)?.he || vd.sideAnimal || "—";
+const drawnPlace = vd.openingPlace
+  ? (OPENING_PLACES.find(p => p.id === vd.openingPlace)?.he || vd.openingPlace) : null;
+const lotteryLine = [
+  `הגרלה — חיית הצד: ${animalHe} בשם ${vd.sideAnimalNameHe || "—"}`,
+  vd.metName ? `הדמות הנפגשת: ${vd.metName}`
+    : (vd.standDown?.metName ? `דמות — ויתור: ${vd.standDown.metName}` : "דמות: —"),
+  drawnPlace ? `מקום הפתיחה: ${drawnPlace}`
+    : (vd.standDown?.openingPlace ? `מקום — ויתור: ${vd.standDown.openingPlace}` : "מקום: —"),
+].join("   ·   ");
 
 // Every cell carries the same declared axes in the same order, so a repeat is
 // found by reading DOWN a column rather than across a paragraph.
@@ -128,6 +162,12 @@ for (let i = 0; i < (row.full_images || []).length; i++) {
       `נקודה: ${p.spot || "— חסרה"}`,
       `זווית: ${ANGLES[d.angle] || d.angle || "— חסרה"}`,
       `אור: ${LIGHTS[d.light] || d.light || "— חסר"}`,
+      // The text comes LAST so its varying line-count never shifts the axis rows
+      // above it — the sheet is read DOWN a column, and the axes must stay level
+      // across cells or the column comparison the sheet exists for is broken.
+      ...(p.text
+        ? wrapHe(p.text, 44, 3).map((t, k) => (k === 0 ? `טקסט: ${t}` : t))
+        : ["טקסט: — חסר"]),
     ],
   });
 }
@@ -155,7 +195,7 @@ const LBL = 24 + LINES * LH;
 const RH = CH + LBL;
 const W = COLS * (CW + PAD) + PAD;
 const ROWS = Math.ceil(cells.length / COLS);
-const HEAD = 70, FOOT = 30 + Math.max(alarms.length, 1) * 20;
+const HEAD = 96, FOOT = 30 + Math.max(alarms.length, 1) * 20;
 const H = HEAD + ROWS * (RH + PAD) + FOOT;
 
 const esc = s => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
@@ -181,6 +221,7 @@ comps.push({
   input: svgText(W, HEAD, [
     { t: `${story.title || "—"}  ·  ${row.child_name || ""}  ·  ${id8}`, y: 28, size: 22, bold: true, x: W / 2, anchor: "middle" },
     { t: `גיליון מגע — התמונה וההצהרה שלה זו לצד זו. חפשי עמודה שחוזרת על עצמה.`, y: 52, size: 14, colour: "#555", x: W / 2, anchor: "middle" },
+    { t: lotteryLine, y: 78, size: 14, colour: "#333", x: W / 2, anchor: "middle" },
   ]), top: 0, left: 0,
 });
 
