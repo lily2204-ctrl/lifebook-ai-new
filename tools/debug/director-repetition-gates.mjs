@@ -109,6 +109,12 @@ const basePages = Array.from({ length: 12 }, (_, i) => ({
   hands: "empty and relaxed",
   backgroundLife: i < 10 ? "two neighbours carrying a rolled carpet between them" : "",
   backgroundLifeScale: i < 10 ? (i < 8 ? "large" : "small") : "",
+  // The KIND (2026-12-14): cycled over four so no kind exceeds its cap of
+  // three. The kind gate's own two-direction proof lives in dump-director.mjs;
+  // here it only has to keep the baseline clean.
+  backgroundLifeKind: i < 10
+    ? ["children playing", "a family together", "a dog or a cat", "birds"][i % 4]
+    : "",
   characters: i % 2 ? ["hero", "mum"] : ["hero"],
   sideStory: `the kitten edges toward the ${i}`,
   imagination: i === 6,

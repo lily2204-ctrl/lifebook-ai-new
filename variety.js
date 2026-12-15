@@ -308,6 +308,131 @@ export function measureVariety(story, draw) {
   return { ran: true, rows, echo, echoPresent: Object.values(echo).some(v => v && v.length) };
 }
 
+// ── the side-story animal — a DRAW, not an invention. Owner order 2026-12-14 ─
+// The director's rule 3 said "Invent ONE animal", and what is not drawn
+// repeats: the invented kitten was named "פיפ" in two separate books, and the
+// third book's animal was "כפתור". Same mechanism as the skeleton draw above —
+// a closed owner-readable list, the code picks, the memory of recent books
+// excludes, an exhausted pool falls back to the whole list AND says so.
+//
+// Only the TYPE and the NAME are drawn. The look, what it wants and how its
+// little story ends stay the director's — those are the parts that must be tied
+// to this book's own world, and a draw cannot know the book.
+//
+// Every type below passes director.js's own size rule (TOO_SMALL) by
+// construction: nothing here is an insect, and everything is at least the size
+// of the hero's two hands together.
+export const SIDE_ANIMALS = [
+  { id: "kitten",   he: "חתלתול",  en: "kitten" },
+  { id: "puppy",    he: "כלבלב",   en: "puppy" },
+  { id: "duckling", he: "ברווזון", en: "duckling" },
+  { id: "rabbit",   he: "ארנבון",  en: "rabbit" },
+  { id: "pigeon",   he: "יונה",    en: "pigeon" },
+  { id: "chick",    he: "אפרוח",   en: "chick" },
+  { id: "goatkid",  he: "גדי",     en: "goat kid" },
+  { id: "lamb",     he: "טלה",     en: "lamb" },
+  { id: "fawn",     he: "עופר",    en: "fawn" },
+];
+
+// Hebrew pet names, each with the transliteration the English prompt carries.
+// Several are everyday Hebrew words (תות, כפתור, פלפל) — which is exactly why
+// the draw excludes any name that appears in THIS book's own text: the
+// director's gate rightly fails a side character whose name is written in the
+// words, and a drawn name must not walk the book into that failure.
+export const SIDE_ANIMAL_NAMES = [
+  { he: "תות",    en: "Tut" },
+  { he: "כפתור",  en: "Kaftor" },
+  { he: "פצפון",  en: "Pitzpon" },
+  { he: "גרגיר",  en: "Gargir" },
+  { he: "צוף",    en: "Tzuf" },
+  { he: "פלפל",   en: "Pilpel" },
+  { he: "נמש",    en: "Nemesh" },
+  { he: "בוטן",   en: "Boten" },
+  { he: "סומסום", en: "Sumsum" },
+  { he: "שובב",   en: "Shovav" },
+  { he: "דובשן",  en: "Duvshan" },
+  { he: "פתית",   en: "Ptit" },
+];
+
+// Drawn at the DIRECTOR stage, not with the skeleton, for one reason of order:
+// the exclusions need the finished text (a name that appears in the story's own
+// words is excluded on certainty), and the text does not exist when the
+// skeleton is drawn. The result is merged into the stored varietyDraw so
+// recentVarietyDraws() feeds it back as memory, exactly like metName.
+export function drawSideAnimal({ story = {}, storyIdea = "", recent = [], rand = Math.random } = {}) {
+  const notes = [];
+  const text = [
+    storyIdea, story?.title || "", story?.subtitle || "",
+    ...(story?.pages || []).map(p => p?.text || ""),
+  ].join(" ");
+
+  // The type. Excluded on memory; then a type whose Hebrew word is already in
+  // the book's text or the customer's request stands aside — a story that has
+  // its own kitten must not get a second, silent kitten in the pictures.
+  const takenTypes = new Set(recent.map(r => r?.sideAnimal).filter(Boolean));
+  let types = SIDE_ANIMALS.filter(a => !takenTypes.has(a.id));
+  if (!types.length) { types = SIDE_ANIMALS; notes.push("מאגר סוגי החיות מוצה מול הזיכרון — הוגרל מהרשימה המלאה"); }
+  const freeTypes = types.filter(a => !text.includes(a.he));
+  if (freeTypes.length) types = freeTypes;
+  else notes.push("כל הסוגים הפנויים כבר מופיעים בטקסט של הספר — ההתנגשות לא נמנעה");
+  const type = types[Math.floor(rand() * types.length)];
+
+  // The name. Excluded on two certainties: used in a recent book, or appearing
+  // (Hebrew or English) anywhere in this book's own text.
+  const takenNames = new Set(recent.map(r => r?.sideAnimalNameHe).filter(Boolean));
+  let names = SIDE_ANIMAL_NAMES.filter(n => !takenNames.has(n.he));
+  if (!names.length) { names = SIDE_ANIMAL_NAMES; notes.push("מאגר השמות מוצה מול הזיכרון — הוגרל מהרשימה המלאה"); }
+  const freeNames = names.filter(n => !text.includes(n.he) && !new RegExp(`\\b${n.en}\\b`, "i").test(text));
+  if (freeNames.length) names = freeNames;
+  else notes.push("כל השמות הפנויים מופיעים בטקסט של הספר — שער הבמאי עלול ליפול על כך, בקול");
+  const name = names[Math.floor(rand() * names.length)];
+
+  return {
+    type: type.id, typeEn: type.en, typeHe: type.he,
+    nameEn: name.en, nameHe: name.he,
+    notes, drawnAt: new Date().toISOString(),
+  };
+}
+
+// ── the KINDS of background life — owner order 2026-12-14 ───────────────────
+// The director declares background life as a free sentence, and a free sentence
+// cannot be counted. Measured on book fb75a10a: ten pages of background life,
+// EIGHT of them the same thing — an adult doing errands. Every count passed.
+// So each alive page now also declares its KIND from this closed list (English
+// key = what the director writes back; Hebrew = the owner's plan), the director
+// caps each kind inside the book, and the kinds a book used are stored in its
+// varietyDraw so the next book's director is told not to lean on them again.
+export const BACKGROUND_KINDS = {
+  "children playing": "ילדים משחקים",
+  "a family together": "משפחה יחד",
+  "an adult at work or on an errand": "מבוגר במלאכה או בסידורים",
+  "a dog or a cat": "כלב או חתול",
+  "birds": "ציפורים",
+  "farm or wild animals": "חיות משק או חיות בר",
+  "someone riding or driving by": "מישהו רוכב או נוסע",
+  "a vendor or a stall": "מוכר או דוכן",
+  "a small creature nearby": "יצור קטן בקרבת מקום",
+  "things moving in wind or water": "דברים נעים ברוח או במים",
+};
+
+// The cross-book half. `recent` is newest first, exactly as recentVarietyDraws()
+// returns it, so the most recent books' kinds enter the avoid list first. The
+// list stops growing while at least `keepFree` kinds remain free — an avoid
+// list that covers the whole closed list is an instruction that cannot be
+// followed, which is the exhausted-pool rule of drawVariety in its soft form.
+export function backgroundKindsToAvoid(recent = [], { keepFree = 4 } = {}) {
+  const total = Object.keys(BACKGROUND_KINDS).length;
+  const avoid = [];
+  for (const r of recent) {
+    for (const k of (Array.isArray(r?.backgroundKinds) ? r.backgroundKinds : [])) {
+      if (!(k in BACKGROUND_KINDS) || avoid.includes(k)) continue;
+      if (avoid.length >= total - keepFree) return avoid;
+      avoid.push(k);
+    }
+  }
+  return avoid;
+}
+
 export function formatVariety(m) {
   if (!m?.ran) return `הגרלת השלד: לא רצה — ${m?.why || "לא ידוע"}`;
   const mark = { ok: "✓", "echo-only": "~", miss: "✗", dropped: "⊘", "stood-down": "—" };

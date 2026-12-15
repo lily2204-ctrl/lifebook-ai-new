@@ -13,16 +13,25 @@
 // Usage: node tools/dump-director.mjs
 
 import {
-  ANGLES, MIN_BACKGROUND_LIFE, MIN_LARGE_BACKGROUND_LIFE, TOO_SMALL,
+  ANGLES, STAGINGS, POSES, COVER_STAGING, BACKGROUND_KINDS,
+  MIN_BACKGROUND_LIFE, MIN_LARGE_BACKGROUND_LIFE, MAX_SAME_BACKGROUND_KIND, TOO_SMALL,
   IMAGINATION_MIN, IMAGINATION_MAX, resolutionFloor,
   parseDirection, measureDirection, applyDirection, sideStorySentence, formatDirection,
 } from '../director.js';
 
 const line = '='.repeat(78);
 const ANGLE_KEYS = Object.keys(ANGLES);
+// Taken from the real lists, not re-typed, so the fixture cannot drift out of
+// step with the vocabulary the gate actually enforces. The cover's staging is
+// excluded because it is forbidden inside the book.
+const STG_KEYS = Object.keys(STAGINGS).filter(k => k !== COVER_STAGING);
+const POSE_KEYS = Object.keys(POSES);
+const KIND_KEYS = Object.keys(BACKGROUND_KINDS);
 let bad = 0;
+let total = 0;
 
 function check(ok, label, detail) {
+  total++;
   if (!ok) bad++;
   console.log(`${ok ? '✓' : '✗'}  ${label}`);
   if (detail) console.log(`     ${detail}`);
@@ -53,7 +62,17 @@ const STORY = {
     imagePrompt: `${['Wide establishing shot', 'Full-body shot', 'Medium shot', 'Close-up'][i % 4]}, the hero walking. The hero is wearing a green jumper and navy trousers.`,
     outfit: 'a green jumper and navy trousers',
     hands: 'holding the teddy',
-    place: ['home', 'home', 'park', 'park', 'park', 'pond', 'pond', 'pond', 'pond', 'park', 'home', 'home'][i],
+    // The longest run is 3 — exactly the ceiling of the place-run gate. The
+    // original column had four pond pages in a row, written before that gate
+    // existed, and the fixture silently rotted (found 2026-12-14).
+    place: ['home', 'home', 'park', 'park', 'park', 'pond', 'pond', 'pond', 'park', 'pond', 'home', 'home'][i],
+    // The writer's spot and deed, one distinct value per page, so the combined
+    // rules (deed+cast+pose, spot+pose) stay out of the way of what each test
+    // below is actually testing.
+    spot: ['the table', 'the window', 'the bench', 'the swing', 'the slide', 'the bridge',
+           'the rail', 'the bank', 'the reeds', 'the path', 'the door', 'the rug'][i],
+    deed: ['discovering', 'running', 'showing', 'hiding', 'startled', 'laughing',
+           'making', 'drawing', 'waiting', 'searching', 'climbing', 'giving'][i],
     characters: i === 3 ? ['mom'] : [],
   })),
 };
@@ -76,6 +95,15 @@ function goodDirection(over = {}) {
     placeNamesHe: { home: 'המטבח', park: 'הפארק', pond: 'הבריכה' },
     pages: Array.from({ length: 12 }, (_, i) => ({
       angle: ANGLE_KEYS[i],
+      // One distinct staging, pose and object per page — under every cap, no
+      // two neighbours alike. These fields entered the gate after this fixture
+      // was written, and their absence blinded all seven must-pass cases.
+      mainObject: ['a kite', 'a torch', 'a wooden box', 'a ladder', 'a blue bucket', 'a kettle',
+                   'a paper boat', 'a jar of beads', 'a garden spade', 'a tin whistle',
+                   'a woollen hat', 'a stepladder'][i],
+      staging: STG_KEYS[i],
+      heroPose: POSE_KEYS[i],
+      light: 'bright day',
       scene: `The hero does something specific on page ${i}.`,
       hands: 'gripping the handrail',
       // 9 of 12 carry background life, which is above the minimum of 8 and
@@ -83,6 +111,10 @@ function goodDirection(over = {}) {
       // are at a size that is seen, which is above the floor of 6.
       backgroundLife: i < 9 ? `Two older children kick a ball at the far end, page ${i}.` : '',
       backgroundLifeScale: i < 9 ? (i < 7 ? 'large' : 'small') : '',
+      // Three kinds over nine living pages — three pages each, which is EXACTLY
+      // the per-kind ceiling. The baseline passing is itself the proof that the
+      // ceiling admits its own edge.
+      backgroundLifeKind: i < 9 ? KIND_KEYS[i % 3] : '',
       sideStory: `Pip sits on the rail, page ${i}.`,
       imagination: i === 6,
       imaginationDetail: i === 6 ? 'the wooden bridge becomes a ship\'s deck in open sea.' : '',
@@ -99,6 +131,7 @@ console.log(line);
 console.log(`זוויות מצלמה: ${ANGLE_KEYS.length} — ל-12 עמודים שכולם חייבים להיות שונים`);
 console.log(`מינימום עמודים עם חיים ברקע: ${MIN_BACKGROUND_LIFE} מתוך 12`);
 console.log(`  מהם בגודל שרואים (אנשים, כלב, רוכב): ${MIN_LARGE_BACKGROUND_LIFE} מתוך 12`);
+console.log(`סוגי חיי רקע ברשימה הסגורה: ${KIND_KEYS.length} — תקרה ${MAX_SAME_BACKGROUND_KIND} עמודים לסוג`);
 console.log(`עמודי דמיון: ${IMAGINATION_MIN}–${IMAGINATION_MAX}`);
 console.log(`סיפור-המשנה נסגר לא לפני עמ' ${resolutionFloor(12)}`);
 console.log(`יצורים שקטנים מדי להדפסה: ${String(TOO_SMALL).replace(/^\/\\b\(|\)\\b\/i$/g, '').replace(/\|/g, ', ')}`);
@@ -112,8 +145,16 @@ console.log(line);
 {
   const m = measureDirection(STORY, goodDirection());
   check(m.blocking, 'תוכנית שמצייתת לכל הכללים',
-    `זוויות ${m.counts.angles} · רקע ${m.counts.backgroundLife} · ציפור ${m.counts.sideStoryPages} · דמיון ${m.counts.imagination}`);
+    `זוויות ${m.counts.angles} · רקע ${m.counts.backgroundLife} · סוגים ${m.counts.backgroundKinds} · ציפור ${m.counts.sideStoryPages} · דמיון ${m.counts.imagination}`);
   if (!m.blocking) m.failures.forEach(f => console.log(`       ✗ ${f}`));
+}
+{
+  // The kind ceiling, from the passing side. The baseline's nine living pages
+  // carry three kinds, three pages each — the cap itself, not under it.
+  const m = measureDirection(STORY, goodDirection());
+  check(m.blocking && m.counts.backgroundKinds === 3,
+    `שלושה סוגי חיי רקע, ${MAX_SAME_BACKGROUND_KIND} עמודים לכל אחד — בדיוק על התקרה, ועובר`,
+    m.counts.backgroundKindsUsed.map(k => BACKGROUND_KINDS[k]).join(', '));
 }
 {
   // Exactly at the floor, not above it. An off-by-one in the comparison would
@@ -186,6 +227,13 @@ const MUST_BLOCK = [
   ['חיים ברקע בלי הכרזת גודל', (d) => { d.pages[2].backgroundLifeScale = ''; }],
   ['הוכרז "גדול" ומדובר בחילזון — הכרזה שסותרת את עצמה',
     (d) => { d.pages[2].backgroundLife = 'A snail inches across a fallen leaf.'; d.pages[2].backgroundLifeScale = 'large'; }],
+  ['חיים ברקע בלי הכרזת סוג', (d) => { d.pages[2].backgroundLifeKind = ''; }],
+  ['סוג חיי רקע שאינו ברשימה הסגורה', (d) => { d.pages[2].backgroundLifeKind = 'space aliens landing'; }],
+  [`סוג אחד על ${MAX_SAME_BACKGROUND_KIND + 1} עמודים — אחד מעל התקרה. זה הכשל של fb75a10a: שמונה עמודים של מבוגר בסידורים`,
+    (d) => {
+      [0, 1, 2, 3].forEach(i => { d.pages[i].backgroundLifeKind = KIND_KEYS[0]; });
+      d.pages[6].backgroundLifeKind = KIND_KEYS[1]; // the baseline's own kind-0 page, moved aside so the count is exactly 4
+    }],
   ['אין דמות סיפור-משנה', (d) => { d.sideStory = { name: '', nameHe: '', look: '', wants: '', ending: '', resolvedOnPage: null }; }],
   ['לדמות סיפור-המשנה אין מראה קבוע', (d) => { d.sideStory.look = ''; }],
   ['דמות סיפור-המשנה היא פרת משה רבנו — קטנה מדי',
@@ -224,6 +272,67 @@ for (const [label, mutate] of MUST_BLOCK) {
   // nothing looks like, and it must fail loudly rather than pass vacuously.
   const m = measureDirection(STORY, parseDirection({}));
   check(!m.blocking, 'הבמאי החזיר כלום', `${m.failures.length} כשלים — ${m.failures.slice(0, 3).join(' | ')}`);
+}
+
+// ── 2b. the drawn animal, echoed back ───────────────────────────────────────
+// Owner mandate 2026-12-14: the side-story animal's type and name are DRAWN
+// with cross-book memory, like the opening place — after פיפ the kitten came
+// back in two books. The gate here is three machine-provable equalities: the
+// director copying the lottery back wrong is certainty, and certainty blocks.
+console.log(`\n${line}`);
+console.log('ההגרלה והבמאי — השם והסוג הוגרלו, הבמאי רק מעתיק');
+console.log(line);
+const SIDE = { type: 'duckling', typeEn: 'duckling', typeHe: 'ברווזון', nameEn: 'Pip', nameHe: 'פיפ' };
+{
+  // The fixture's own duckling, measured WITH the draw that produced it.
+  const m = measureDirection(STORY, goodDirection(), { sideAnimal: SIDE });
+  check(m.blocking, 'הבמאי החזיר את ההגרלה כלשונה — שם, שם עברי, והסוג בתוך המראה — עובר',
+    m.failures.join(' | ') || 'ללא כשלים');
+}
+{
+  // Case must not count as a difference — "pip" is "Pip".
+  const d = goodDirection();
+  d.sideStory.name = 'pip';
+  const m = measureDirection(STORY, d, { sideAnimal: SIDE });
+  check(m.blocking, 'אות גדולה מול קטנה בשם האנגלי אינה הבדל — עובר', m.failures.join(' | ') || 'ללא כשלים');
+}
+{
+  const m = measureDirection(STORY, goodDirection(), { sideAnimal: { ...SIDE, nameEn: 'Tut', nameHe: 'פיפ' } });
+  check(!m.blocking && m.failures.some(f => f.includes('ההגרלה קובעת')),
+    'הוגרל "Tut" והבמאי החזיר "Pip" — נחסם, ההגרלה קובעת',
+    m.failures.filter(f => f.includes('ההגרלה')).join(' | ') || 'שום כשל לא דווח');
+}
+{
+  const m = measureDirection(STORY, goodDirection(), { sideAnimal: { ...SIDE, nameHe: 'תות' } });
+  check(!m.blocking && m.failures.some(f => f.includes('השם בעברית הוגרל')),
+    'השם העברי שהוגרל ("תות") לא הוחזר — נחסם',
+    m.failures.filter(f => f.includes('בעברית')).join(' | ') || 'שום כשל לא דווח');
+}
+{
+  // The look is where the illustrator learns WHICH animal to paint. A look that
+  // never names the drawn type is a plan for an unknown creature.
+  const d = goodDirection();
+  d.sideStory.look = 'a pale yellow bird with one grey feather on its head';
+  const m = measureDirection(STORY, d, { sideAnimal: SIDE });
+  check(!m.blocking && m.failures.some(f => f.includes('לא מזכיר')),
+    'המראה הקבוע לא מזכיר את הסוג שהוגרל (ברווזון) — נחסם',
+    m.failures.filter(f => f.includes('מזכיר')).join(' | ') || 'שום כשל לא דווח');
+}
+{
+  // And without a draw the echo gate is OFF: six existing tools call with two
+  // arguments, and a gate that fired on them would block books that never had
+  // a lottery. The baseline passing above already proves this; here the same
+  // "wrong" name passes when no draw is given, so the silence is deliberate.
+  const d = goodDirection();
+  d.sideStory.name = 'Blossom';
+  const m = measureDirection(STORY, d);
+  check(m.blocking, 'בלי הגרלה — אין בדיקת הד: שם חופשי עובר, כמו בכלים הקיימים',
+    m.failures.join(' | ') || 'ללא כשלים');
+}
+{
+  // The list arithmetic that makes the kind ceiling satisfiable at all.
+  check(KIND_KEYS.length * MAX_SAME_BACKGROUND_KIND >= 12,
+    `רשימת הסוגים גדולה דיה לתקרה: ${KIND_KEYS.length} סוגים × ${MAX_SAME_BACKGROUND_KIND} ≥ 12 עמודים`);
 }
 
 // ── 3. what the code enforces instead of trusting ──────────────────────────
@@ -382,6 +491,6 @@ console.log(line);
   console.log('   ...');
 }
 
-const TOTAL = 7 + MUST_BLOCK.length + 1 + 8;
-console.log(`\n${bad === 0 ? `✓ כל ${TOTAL} המקרים נכונים` : `✗ ${bad} מקרים שגויים מתוך ${TOTAL}`}`);
+// Counted by check() itself — a hardcoded total drifted once and lied.
+console.log(`\n${bad === 0 ? `✓ כל ${total} המקרים נכונים` : `✗ ${bad} מקרים שגויים מתוך ${total}`}`);
 process.exit(bad === 0 ? 0 : 1);
