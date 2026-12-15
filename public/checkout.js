@@ -65,7 +65,7 @@ document.addEventListener("DOMContentLoaded", async function() {
 
   function renderPageCount() {
     if (!pagesEl) return;
-    var isPrint = (selectedFormat === "printed" || selectedFormat === "bundle");
+    var isPrint = (selectedFormat === "printed");
     if (isPrint) {
       pagesEl.textContent = (typeof i18nT === "function" && i18nT("pagesPrint") !== "pagesPrint")
         ? i18nT("pagesPrint").replace("{n}", PRINT_INTERIOR_PAGES)
@@ -82,11 +82,12 @@ document.addEventListener("DOMContentLoaded", async function() {
   }
 
   // ── Format selection + cart link ──────────────────────────────────────────
-  // Defaults preserve today's behaviour: digital, single existing variant.
+  // Two products only (owner ruling 2026-12-15): digital, and printed which
+  // includes the digital version as a gift. The bundle product was removed.
   var config = {
     shopifyStore: "https://lifebooksil.com",
-    variants: { digital: "51011956375798", printed: "", bundle: "" },
-    prices:   { digital: 79, printed: 119, bundle: 149 }
+    variants: { digital: "51011956375798", printed: "" },
+    prices:   { digital: 79, printed: 119 }
   };
 
   var payBtn  = document.getElementById("shopifyPayBtn");
