@@ -837,7 +837,7 @@ function dbRowToBook(row) {
     previewImages:    row.preview_images    || [],
     fullImages:       row.full_images       || [],
     selectedFormat:   row.selected_format   || "digital",
-    selectedPrice:    row.selected_price    || 39,
+    selectedPrice:    row.selected_price    || 79,
     paymentStatus:    row.payment_status    || "pending",
     purchaseUnlocked: row.purchase_unlocked === true,
     stripeSessionId:  row.stripe_session_id || null,
@@ -1268,7 +1268,7 @@ app.get("/api/public-config", (req, res) => {
       printed: SHOPIFY_VARIANT_PRINTED,
       bundle:  SHOPIFY_VARIANT_BUNDLE,
     },
-    prices: { digital: 89, printed: 129, bundle: 149 },
+    prices: { digital: 79, printed: 119, bundle: 149 },
   });
 });
 
@@ -2073,7 +2073,7 @@ app.post("/api/books/create", async (req, res) => {
       previewImages:     [],
       fullImages:        [],
       selectedFormat:    "digital",
-      selectedPrice:     39,
+      selectedPrice:     79,
       paymentStatus:     "pending",
       purchaseUnlocked:  false,
       stripeSessionId:   null

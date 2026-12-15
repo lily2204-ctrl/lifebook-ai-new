@@ -382,7 +382,7 @@ function updatePageImg(i, src) {
 payBtn && payBtn.addEventListener("click", function() {
   // Analytics: begin checkout
   if (typeof gtag === 'function') gtag('event', 'begin_checkout');
-  if (typeof ttq !== 'undefined') ttq.track('AddToCart', { content_name: 'book', value: 89, currency: 'ILS' });
+  if (typeof ttq !== 'undefined') ttq.track('AddToCart', { content_name: 'book', value: 79, currency: 'ILS' });
   window.location.href = "checkout.html?bookId=" + encodeURIComponent(bookId);
 });
 
