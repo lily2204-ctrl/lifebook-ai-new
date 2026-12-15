@@ -132,6 +132,17 @@
     <div class="loading-title" id="loadingTitle">יוצרים את הספר שלכם... <span id="loadingChildName"></span></div>
     <div class="loading-sub" data-i18n="aiCrafting">Our AI is crafting a personalized story just for them</div>
 
+    <!-- The honest sentence — owner principle 2026-12-15: full time
+         transparency, so a long wait is never mistaken for a fault. The range
+         is MEASURED, not wished: books 58ed6731 (preview at 5.9 min) and
+         0c297fe6 (preview at 9.5 min), timed from Supabase storage timestamps.
+         If the models change, re-measure (tools/debug/stage-times.jsonl now
+         records every stage transition) — do not guess. -->
+    <div dir="rtl" style="max-width:360px;margin:4px auto 0;padding:10px 14px;background:rgba(200,146,42,0.06);border:1px solid rgba(200,146,42,0.15);border-radius:12px;font-size:13.5px;color:#5c3d1e;line-height:1.7;text-align:center;">
+      יצירת הספר אורכת בדרך כלל <strong>כ־6–10 דקות</strong>.
+      קודם נכתב הסיפור, ואז מופיעים הכריכה ושני העמודים הראשונים.
+    </div>
+
     <div class="lb-timer-row">
       <span class="lb-timer-label" data-i18n="timeElapsed">Time elapsed</span>
       <span class="lb-timer-val" id="lbTimer">0:00</span>
@@ -180,7 +191,10 @@
           <div class="lb-step-label" id="lbLabel3" data-i18n="stepIllustrate">Illustrating first pages</div>
           <div class="lb-step-desc" data-i18n="stepCoverPages">Cover + 2 preview illustrations</div>
         </div>
-        <div class="lb-step-time" id="lbTime3">~60s</div>
+        <!-- No static "~60s" here any more — the slot is written live by
+             updateEta() with a real remaining estimate. The old figure was a
+             leftover aspiration; measured, this stage takes 1–4 minutes. -->
+        <div class="lb-step-time" id="lbTime3"></div>
       </div>
       <div class="lb-step" id="lstep4">
         <div class="lb-icon" id="lbIcon4">📖</div>
@@ -192,7 +206,9 @@
       </div>
     </div>
 
-    <div id="illustrationEtaHint" style="font-size:13px;color:#9b8060;text-align:center;margin-top:8px;" data-i18n="illustrationEta">האיורים הראשונים מופיעים תוך כ־30 שניות 🎨</div>
+    <!-- "תוך כ־30 שניות" was an invention; measured (58ed6731, 0c297fe6) the
+         first illustrations land 1–4 minutes after the story is written. -->
+    <div id="illustrationEtaHint" style="font-size:13px;color:#9b8060;text-align:center;margin-top:8px;">הכריכה והאיורים הראשונים מופיעים כמה דקות אחרי שהסיפור נכתב 🎨</div>
 
     <div role="note" style="padding:11px 16px;background:rgba(200,146,42,0.07);border-radius:12px;border:1px solid rgba(200,146,42,0.18);font-size:12px;color:#7a6048;line-height:1.7;max-width:340px;text-align:center;">
       <strong style="color:#5c3d1e" data-i18n="canCloseTab">Taking you to your preview in a moment ✨</strong>
@@ -371,9 +387,94 @@ payBtn && payBtn.addEventListener("click", function() {
 });
 
 var previewShown = false;
+var genFailed    = false;
+
+// ── Honest time estimates — owner principle 2026-12-15 ──────────────────────
+// Every number here was MEASURED on real recent books (Supabase storage
+// timestamps + the plan files in tools/debug/), not invented:
+//   58ed6731 (12-10): story+edit+director 4.7 min, preview ready 5.9 min
+//   0c297fe6 (12-14): story+edit+director 5.7 min, preview ready 9.5 min
+//   40826baa (12-15): reached the director verdict at 7.7 min
+// EST_TOTAL is the middle of that range; EST_MAX the slowest measured — past
+// it the screen says the truth ("taking longer than usual") instead of
+// freezing on a number. Re-measure from tools/debug/stage-times.jsonl when the
+// models change.
+var EST_TOTAL  = 480;  // seconds from start to preview (~8 min)
+var EST_MAX    = 600;  // slowest measured (~10 min)
+var EST_ILLUST = 210;  // story done → cover + first two pages (72–231s measured)
+var genStartMs = Date.now(); // replaced by the book's real createdAt on first poll
+
+function updateEta(stepN, stage, stageSeconds) {
+  // Clear estimates left on finished steps, then write the live one next to
+  // the active step. No fake progress: the number comes from measured medians
+  // minus real elapsed time, and when it runs out we say so in words.
+  for (var i = 1; i < stepN; i++) {
+    var prev = document.getElementById('lbTime' + i);
+    if (prev && !stepTimes[i - 1]) prev.textContent = '';
+  }
+  var el = document.getElementById('lbTime' + stepN);
+  if (!el) return;
+  var elapsed = (Date.now() - genStartMs) / 1000;
+  if (elapsed > EST_MAX) { el.textContent = 'לוקח לנו קצת יותר מהרגיל — הספר בדרך'; return; }
+  var rem = (stage === 'illustrating' && stageSeconds != null)
+    ? Math.max(EST_ILLUST - stageSeconds, 30)
+    : (EST_TOTAL - elapsed);
+  if (rem < 75) { el.textContent = 'עוד פחות מדקה'; return; }
+  var m = Math.round(rem / 60);
+  el.textContent = m <= 1 ? 'עוד כדקה בערך' : 'עוד כ־' + m + ' דקות';
+}
+
+// ── A real failure is told, not waited out ───────────────────────────────────
+// Owner mandate 2026-12-15, after book 40826baa: the engine stopped the book
+// loudly (status in the DB, reason in the log) and the screen showed a frozen
+// step for 20 minutes. The failure existed; only the telling was missing.
+function showGenerationFailed(reason) {
+  if (genFailed) return;
+  genFailed = true;
+  clearInterval(lbTimerInterval);
+  document.title = 'יצירת הספר נעצרה';
+
+  var box = document.createElement('div');
+  box.setAttribute('dir', 'rtl');
+  box.style.cssText = 'max-width:420px;margin:18px auto 0;padding:16px 18px;background:#fdf0ee;border:1px solid #e8b4ab;border-radius:14px;text-align:center;color:#7a2e23;font-size:14.5px;line-height:1.8;';
+  var strong = document.createElement('strong');
+  strong.textContent = 'משהו השתבש ויצירת הספר נעצרה 💔';
+  var p = document.createElement('div');
+  p.textContent = 'אנחנו מצטערים — זה קורה לפעמים. שום דבר לא חויב, ואפשר לנסות שוב עם אותם פרטים.';
+  var a = document.createElement('a');
+  a.href = 'wizard.html';
+  a.textContent = 'ננסה שוב ←';
+  a.style.cssText = 'display:inline-block;margin-top:10px;font-weight:700;color:#7a2e23;';
+  box.appendChild(strong); box.appendChild(p); box.appendChild(a);
+  if (reason) {
+    // The real reason, small but present — truth over polish. textContent on
+    // purpose: the string can carry model-derived words.
+    var r = document.createElement('div');
+    r.style.cssText = 'margin-top:8px;font-size:11px;color:#a06a60;direction:rtl;';
+    r.textContent = reason;
+    box.appendChild(r);
+  }
+
+  if (!previewShown) {
+    // Still on the loading screen: stop the step tracker's story and tell it.
+    var stepsEl = document.querySelector('.lb-steps');
+    if (stepsEl) stepsEl.style.opacity = '0.35';
+    loadingScreen.appendChild(box);
+  } else {
+    // Preview already open (the story exists): the cover strip becomes the
+    // message, and the pay button goes quiet — there is nothing to buy.
+    var gs = document.getElementById('genStatus');
+    if (gs) { gs.style.display = 'block'; gs.innerHTML = ''; gs.appendChild(box); }
+    if (payBtn) { payBtn.disabled = true; payBtn.style.opacity = '0.4'; }
+  }
+}
 
 async function pollBook() {
-  var maxWait = 180, every = 3, elapsed = 0;
+  // 180s was shorter than a NORMAL book (the story alone takes 5–8 minutes
+  // now), so every customer watched the screen die mid-generation. 25 minutes
+  // covers the slowest measured book with room; a real failure is reported by
+  // the failed branch below long before this expires.
+  var maxWait = 1500, every = 3, elapsed = 0;
   setStep(1, "Writing the story...", 20);
 
   while (elapsed < maxWait) {
@@ -399,16 +500,35 @@ async function pollBook() {
       var hasCover  = !!b.coverImage;
       var has2Imgs  = !!(b.fullImages && b.fullImages.filter(Boolean).length >= 2);
 
+      // The honest clock starts when the BOOK started, not when this page
+      // loaded — a reload mid-generation must not reset the estimate.
+      if (b.createdAt) {
+        var t0 = Date.parse(b.createdAt);
+        if (t0 && t0 < genStartMs) genStartMs = t0;
+      }
+
       // The server SAYS which stage it is in; the DB can only be asked what has
       // already landed in it, and between the writer and the editor nothing
       // lands for minutes. So ask the server first and fall back to the old
       // inference when it has nothing to say (restart, or a finished book) —
       // the screen has to keep working without the endpoint.
-      var stage = null;
+      var stage = null, stageSeconds = null, stageDetail = "";
       try {
         var sres = await fetch(API_BASE + "/api/books/" + bookId + "/stage");
-        if (sres.ok) stage = (await sres.json()).stage;
+        if (sres.ok) {
+          var sj = await sres.json();
+          stage = sj.stage; stageSeconds = sj.seconds; stageDetail = sj.detail || "";
+        }
       } catch (e) { /* fall through to inference below */ }
+
+      // A failed book is TOLD, never waited out (owner mandate 2026-12-15).
+      // Two sources, because each covers the other's blind spot: the stage
+      // endpoint dies with the process, and the DB status survives a restart.
+      var gbStatus = b.generatedBook && b.generatedBook.generationStatus;
+      if (stage === "failed" || gbStatus === "failed" || gbStatus === "blocked_by_quality_gate") {
+        showGenerationFailed(stageDetail || (b.generatedBook && b.generatedBook.generationFailedReason) || "");
+        return;
+      }
 
       // "analyzing" is still accepted, and deliberately. The server no longer
       // emits it, but a book that was mid-generation when the server restarted
@@ -435,6 +555,11 @@ async function pollBook() {
       else if (!hasCover) setStep(3, (typeof i18nT === "function" ? i18nT("stepCover") : "יוצרים את הכריכה..."), 78);
       else                setStep(4, "Almost ready...", 92);
 
+      // The remaining-time estimate beside the active step — recomputed every
+      // poll, so it moves between stages instead of freezing on one number.
+      var activeN = steps.findIndex(function(s){ return s && s.classList.contains('active'); }) + 1;
+      if (activeN >= 1 && activeN <= 3) updateEta(activeN, stage, stageSeconds);
+
       // Show preview AS SOON AS story is ready — no need to wait for images
       if (!previewShown && hasStory) {
         previewShown = true;
@@ -456,7 +581,12 @@ async function pollBook() {
           var stage = !hasCover ? 'cover' : (!has2Imgs ? 'pages' : 'done');
           if (stage === 'cover') {
             gsText.textContent = t('genCover', 'יוצרים את הכריכה...');
-            gsEta.textContent  = t('genCoverEta', 'בערך דקה־שתיים');
+            // Measured, not wished: the cover lands 1–4 minutes after the
+            // story is written (58ed6731: 60s; 0c297fe6: 221s). Past the
+            // slowest measured total, the strip says the truth instead.
+            gsEta.textContent  = ((Date.now() - genStartMs) / 1000 > EST_MAX)
+              ? 'לוקח לנו קצת יותר מהרגיל — הספר בדרך'
+              : 'עוד כ־2–4 דקות';
             gsBar.style.width  = '35%';
           } else {
             var n = b.fullImages ? b.fullImages.filter(Boolean).length : 0;
@@ -512,17 +642,24 @@ async function pollBook() {
     } catch(e) { console.warn("poll:", e.message); }
   }
 
-  // Fallback: if loop timed out without breaking, show whatever we have
-  if (!previewShown) {
+  // Fallback: if loop timed out without breaking, show whatever we have.
+  // And if after 25 minutes there is nothing to show — say so. An endless
+  // spinner after 2.5× the slowest measured book is a lie of omission.
+  if (!previewShown && !genFailed) {
     try {
       var r2 = await fetch(API_BASE + "/api/books/" + bookId);
       var d2 = await r2.json();
-      if (d2.book) { renderPreview(d2.book); showPreview(); }
+      if (d2.book && d2.book.generatedBook && d2.book.generatedBook.pages) {
+        renderPreview(d2.book); showPreview();
+      } else {
+        showGenerationFailed('עברו יותר מ־25 דקות בלי שנוצר סיפור — הרבה מעבר לכל ספר שנמדד.');
+      }
     } catch(e) {}
   }
   // Safety net: enable payBtn if cover exists (handles timeout case where
-  // page images never arrived so the has2Imgs break condition never fired)
-  if (payBtn && payBtn.disabled) {
+  // page images never arrived so the has2Imgs break condition never fired).
+  // Never after a reported failure — there is nothing to buy.
+  if (!genFailed && payBtn && payBtn.disabled) {
     try {
       var r3 = await fetch(API_BASE + "/api/books/" + bookId);
       var d3 = await r3.json();
