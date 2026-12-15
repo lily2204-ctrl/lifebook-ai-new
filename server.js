@@ -83,6 +83,24 @@ const __dirname  = path.dirname(__filename);
 app.use(express.static(path.join(__dirname, "public")));
 
 // ─── Clients ──────────────────────────────────────────────────────────────────
+// The boot gate. Before this existed, `npm start` without the env file died on
+// whichever client constructor happened to throw first ("OPENAI_API_KEY
+// missing", from inside the OpenAI SDK), and said nothing about WHY the key was
+// absent. Found 2026-12-15: `npm start` had NEVER loaded .env — every working
+// server had been started by hand with `node --env-file=.env server.js`, so the
+// habit was the fix and the repo never carried it. The script now loads .env,
+// and this check names every missing key and the one command that fixes it.
+{
+  const required = ["OPENAI_API_KEY", "SUPABASE_URL", "SUPABASE_SERVICE_ROLE_KEY"];
+  const missing = required.filter((k) => !process.env[k]);
+  if (missing.length) {
+    console.error(`FATAL: missing env vars: ${missing.join(", ")}`);
+    console.error(`The server cannot generate books without them. Start it with:`);
+    console.error(`    npm start        (loads .env since 2026-12-15)`);
+    console.error(`or: node --env-file=.env server.js`);
+    process.exit(1);
+  }
+}
 const openai = new OpenAI({
   apiKey: process.env.OPENAI_API_KEY
 });
@@ -2759,6 +2777,18 @@ async function buildTemplateStoryPrompt(templateSlug, inputs, bookLanguage) {
 const genStage = new Map();
 function setGenStage(bookId, stage, detail = "") {
   genStage.set(bookId, { stage, detail, at: Date.now() });
+  // Also appended to disk, one JSON line per transition. The Map dies with the
+  // process — proved 2026-12-15, when the reason a book failed existed ONLY in
+  // the memory of a server nobody knew was running. And without a persisted
+  // trail, the waiting screen's time estimates cannot be measured from real
+  // books — they would be invented, which the owner forbade. Append-only,
+  // local, free; a failed write must never cost a book.
+  try {
+    fs.appendFileSync(
+      path.join(__dirname, "tools", "debug", "stage-times.jsonl"),
+      JSON.stringify({ bookId, stage, detail, at: new Date().toISOString() }) + "\n"
+    );
+  } catch { /* paper only */ }
 }
 // Dropped an hour after the last update. A book takes minutes; anything older
 // is a finished or dead run, and the client falls back to reading the DB.
@@ -4375,6 +4405,11 @@ async function runBookGeneration(bookId, opts = {}) {
           ...(err.qualityGate ? { qualityGate: err.qualityGate } : {}),
           failedPages: [],
           generationFailedAt: new Date().toISOString(),
+          // The WHY, persisted. Until 2026-12-15 the reason lived only in
+          // genStage (process memory) and the console — book 40826baa failed
+          // on the place-run gate and the DB knew only "art director". The
+          // waiting screen and the monitor both read it from here.
+          generationFailedReason: err.message,
         });
         // `book` does not exist in this scope. `book?.childName` reads like it
         // is guarded, but optional chaining does not protect an UNDECLARED
