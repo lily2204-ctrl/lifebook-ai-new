@@ -75,9 +75,10 @@ const I18N = {
     fmtDigitalDesc: 'הורדת PDF · כל העמודים · מוכן תוך דקות',
     fmtPrintedName: 'ספר מודפס',
     fmtPrintedDesc: 'כריכה רכה · נשלח עד הבית · + משלוח',
+    fmtPrintedBadge: 'כולל את הגרסה הדיגיטלית במתנה',
+    // fmtBundleName stays for LEGACY bundle orders shown in delivery.html —
+    // the bundle product itself was removed 2026-12-15 (two products only).
     fmtBundleName: 'חבילה: דיגיטלי + מודפס',
-    fmtBundleDesc: 'הטוב משני העולמות · + משלוח',
-    fmtBundleBadge: 'הכי משתלם',
     // Validation errors
     errChildName: 'נא להזין את שם הילד/ה',
     errChildAge: 'נא לבחור את גיל הילד/ה',
@@ -347,9 +348,9 @@ const I18N = {
     fmtDigitalDesc: 'PDF download · All pages · Ready in minutes',
     fmtPrintedName: 'Printed Book',
     fmtPrintedDesc: 'Softcover · Shipped to your door · + shipping',
+    fmtPrintedBadge: 'Includes the digital version as a gift',
+    // Legacy display only — the bundle product was removed 2026-12-15.
     fmtBundleName: 'Bundle: Digital + Printed',
-    fmtBundleDesc: 'Best of both worlds · + shipping',
-    fmtBundleBadge: 'Best value',
     // Validation errors
     errChildName: "Please enter the child's name.",
     errChildAge: "Please select the child's age.",

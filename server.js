@@ -1273,23 +1273,24 @@ app.get("/", (req, res) => {
 });
 
 // ─── Public storefront config ─────────────────────────────────────────────────
-// Exposes the Shopify store URL + the 3 format variant IDs to the checkout page.
+// Exposes the Shopify store URL + the format variant IDs to the checkout page.
 // Variant IDs are NOT secret — they already appear in the public cart permalink.
-// Falls back to the current single "digital" variant so the page never breaks
-// before the printed/bundle variants are configured in Shopify.
+// Two products only (owner ruling 2026-12-15): digital 79, printed 119 which
+// includes the digital version as a gift. The 149 bundle was removed; its env
+// var is still READ below only so a legacy bundle order replaying through the
+// webhook is recognised and honoured.
 const SHOPIFY_STORE_URL = process.env.SHOPIFY_STORE_URL || "https://lifebooksil.com";
 const SHOPIFY_VARIANT_DIGITAL = process.env.SHOPIFY_VARIANT_DIGITAL || "51011956375798";
 const SHOPIFY_VARIANT_PRINTED = process.env.SHOPIFY_VARIANT_PRINTED || "";
-const SHOPIFY_VARIANT_BUNDLE  = process.env.SHOPIFY_VARIANT_BUNDLE  || "";
+const SHOPIFY_VARIANT_BUNDLE  = process.env.SHOPIFY_VARIANT_BUNDLE  || ""; // legacy orders only
 app.get("/api/public-config", (req, res) => {
   res.json({
     shopifyStore: SHOPIFY_STORE_URL,
     variants: {
       digital: SHOPIFY_VARIANT_DIGITAL,
       printed: SHOPIFY_VARIANT_PRINTED,
-      bundle:  SHOPIFY_VARIANT_BUNDLE,
     },
-    prices: { digital: 79, printed: 119, bundle: 149 },
+    prices: { digital: 79, printed: 119 },
   });
 });
 
@@ -1501,7 +1502,11 @@ async function sendPaymentConfirmationEmail(book) {
   }
 }
 
-// ─── Email: Printed-order confirmation (printed-only purchases) ───────────────
+// ─── Email: Printed-order confirmation ────────────────────────────────────────
+// CURRENTLY UNCALLED (owner ruling 2026-12-15): printed now includes the
+// digital book, so printed orders go through the digital unlock + two-email
+// path like every format. Kept for the future "הספר בדרך" shipping email —
+// see the Future Cards section in CLAUDE.md.
 // Warm + reassuring: the customer paid and will wait ~a week with nothing in hand.
 // Tell them exactly what happens next, an estimated timeline, and that shipping
 // updates arrive by email from our print partner.
@@ -2475,12 +2480,14 @@ app.post("/webhooks/shopify", async (req, res) => {
         return;
       }
 
-      const hasDigital = (format === "digital" || format === "bundle");
-      const hasPrint   = (format === "printed" || format === "bundle");
+      // Owner ruling 2026-12-15: two products only, and the printed book
+      // INCLUDES the digital version as a gift — so every paid format unlocks
+      // digital access. "bundle" survives only as a legacy value on old orders
+      // and behaves like printed (it always granted both).
+      const hasPrint = (format === "printed" || format === "bundle");
 
-      // ── Digital track (digital + bundle): UNCHANGED behaviour ──
-      // Printed-only NEVER unlocks digital viewing — that's what the bundle is for.
-      if (hasDigital) {
+      // ── Digital track (ALL formats): unlock + the two-email path ──
+      {
         const unlockPatch = {
           paymentStatus:    "paid",
           purchaseUnlocked: true,
@@ -2513,22 +2520,9 @@ app.post("/webhooks/shopify", async (req, res) => {
             resumeAfterPayment(bookId, `shopify order ${orderId}`);
           }
         }
-      } else {
-        // Printed-only: record payment WITHOUT unlocking digital access.
-        const patch = { paymentStatus: "paid", stripeSessionId: orderId };
-        if (shopifyEmail) patch.customerEmail = shopifyEmail;
-        await updateBookField(bookId, patch);
-        console.log(`[Shopify Webhook] printed-only order ${orderId} recorded (no digital unlock)`);
-
-        // Warm confirmation email so the customer isn't left in the dark for a week.
-        const book = await getBook(bookId);
-        if (book) {
-          await sendPrintOrderConfirmationEmail(book);
-          console.log(`[Shopify Webhook] printed-order confirmation email sent`);
-        }
       }
 
-      // ── Print track (printed + bundle): register + generate PDFs, stop at approval ──
+      // ── Print track (printed + legacy bundle): register + generate PDFs, stop at approval ──
       if (hasPrint) {
         await registerPrintOrder(bookId, orderId, format, payload);
       }

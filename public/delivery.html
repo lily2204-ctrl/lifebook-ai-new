@@ -400,9 +400,12 @@ function renderPurchaseRows() {
   const pagesEl = $('infoPages');
 
   if (format === 'printed') {
-    if (fmtEl)   { fmtEl.textContent = dt('fmtPrintedName', 'ספר מודפס'); fmtEl.removeAttribute('data-i18n'); }
-    if (pagesEl) pagesEl.textContent = printCount;
+    // Owner ruling 2026-12-15: the printed book includes the digital version
+    // as a gift, so a printed purchase owns both counts.
+    if (fmtEl)   { fmtEl.textContent = dt('fmtPrintedName', 'ספר מודפס') + ' + ' + dt('fmtDigitalName', 'ספר דיגיטלי'); fmtEl.removeAttribute('data-i18n'); }
+    if (pagesEl) pagesEl.textContent = digitalCount + ' · ' + printCount;
   } else if (format === 'bundle') {
+    // Legacy orders only — the bundle product was removed 2026-12-15.
     if (fmtEl)   { fmtEl.textContent = dt('fmtBundleName', 'חבילה: דיגיטלי + מודפס'); fmtEl.removeAttribute('data-i18n'); }
     // Bundle buys both products, so both counts are true and both are shown.
     if (pagesEl) pagesEl.textContent = digitalCount + ' · ' + printCount;
