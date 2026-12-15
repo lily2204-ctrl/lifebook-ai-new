@@ -415,6 +415,40 @@ export const BACKGROUND_KINDS = {
   "things moving in wind or water": "דברים נעים ברוח או במים",
 };
 
+// ── article-tolerant matching against the closed list ────────────────────────
+// Book 392df674 (2026-12-15) failed the director gate TWICE on the kind
+// "a adult at work or on an errand" — the list says "an adult…", the model
+// wrote "a adult…", and the exact `in` check has no tolerance for a missed
+// article. The model did not invent a kind; it missed one letter of grammar,
+// and the book died for it.
+//
+// So the membership test gets the same treatment objects and spots already get
+// in law4.js (ARTICLE_NOISE, the notebook lesson): articles, case, punctuation
+// and spacing are noise; the WORDS are the identity. Articles are stripped
+// everywhere in the phrase, not only at the front — the miss can be "on a
+// errand" as easily as "a adult". After stripping, the ten keys are still ten
+// distinct strings (verified by hand), so nothing collapses.
+//
+// Deliberately NOT semantic similarity: "a dragon in the sky" normalises to
+// "dragon in sky", matches no key, and still fails the gate loudly. Only
+// grammar-noise tolerance, nothing softer.
+const KIND_ARTICLE = /\b(a|an|the)\b/g;
+function normaliseKind(s) {
+  return String(s || "").toLowerCase()
+    .replace(/[^a-z\s]/g, " ")
+    .replace(KIND_ARTICLE, " ")
+    .replace(/\s+/g, " ").trim();
+}
+const KIND_BY_NORMAL = new Map(Object.keys(BACKGROUND_KINDS).map(k => [normaliseKind(k), k]));
+// Returns the CANONICAL list key when the phrase matches one (exactly or up to
+// grammar noise), or the original string untouched when it matches nothing —
+// so the gate's failure report still shows the exact invented phrase.
+export function canonicalBackgroundKind(s) {
+  if (!s) return "";
+  if (s in BACKGROUND_KINDS) return s;
+  return KIND_BY_NORMAL.get(normaliseKind(s)) || s;
+}
+
 // The cross-book half. `recent` is newest first, exactly as recentVarietyDraws()
 // returns it, so the most recent books' kinds enter the avoid list first. The
 // list stops growing while at least `keepFree` kinds remain free — an avoid

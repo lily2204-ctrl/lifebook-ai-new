@@ -3646,7 +3646,17 @@ async function runBookGeneration(bookId, opts = {}) {
                   (feedback ? `\n\nYOUR PREVIOUS ANSWER FAILED THESE CHECKS. Fix exactly these and return the whole JSON again:\n${feedback}` : "");
                 const data = await callWriterJson(WRITER_MODEL, prompt, `STEP 2c art director attempt ${attempt}`, bookId);
                 direction = parseDirection(data);
-                dm = measureDirection(generatedBook, direction, { sideAnimal: sideDraw });
+                // The book's own law-4 standard rides along (2026-12-15, book
+                // 392df674): the place-run ceiling the writer was GIVEN is the
+                // one the director's safety net measures by. Age 2–4 arm א
+                // allows 4 consecutive; a hardcoded 3 here killed a legal book
+                // twice. A single-place book was given 12 (the whole book in
+                // one place is its brief), and `law4` is null for template
+                // books — then the gate falls back to its own default.
+                dm = measureDirection(generatedBook, direction, {
+                  sideAnimal: sideDraw,
+                  maxConsecutivePlace: law4SinglePlace ? 12 : law4?.maxConsecutive,
+                });
                 if (dm.blocking) break;
                 console.warn(`generate-full [${bookId}]: STEP 2c director attempt ${attempt} failed — ${dm.failures.join(" | ")}`);
                 feedback = dm.failures.map(f => `- ${f}`).join("\n");
