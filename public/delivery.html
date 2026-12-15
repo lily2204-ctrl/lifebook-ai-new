@@ -981,11 +981,12 @@ async function generatePDF() {
     // Gold rule
     goldRule(H*0.52, W*0.3, W*0.3);
 
-    // "A magical story created just for [child name]"
-    // Hebrew name rendered via canvas to avoid RTL garble
+    // Closing line — in the book's own language (owner order 2026-12-15: a
+    // Hebrew book must not end in English). Hebrew goes through the canvas,
+    // like every other Hebrew string in this file, to avoid RTL garble.
     if (isHeb(child)) {
-      setEngFont(11); pdf.setTextColor(120, 96, 72);
-      pdf.text('A magical story created just for', W/2, H*0.58, {align:'center'});
+      const { dataUrl: bcLine, heightMm: bcLineH } = renderHebrewCanvas('סיפור קסום שנוצר במיוחד עבור', W - 50, 11, '#786048', { align: 'center' });
+      pdf.addImage(bcLine, 'PNG', 25, H*0.57, W - 50, bcLineH);
       const { dataUrl: bcName, heightMm: bcNameH } = renderHebrewCanvas(child, W - 50, 14, '#7a5030', { align: 'center', font: '"Suez One", Heebo, Arial' });
       pdf.addImage(bcName, 'PNG', 25, H*0.62, W - 50, bcNameH);
     } else {
@@ -993,8 +994,8 @@ async function generatePDF() {
       pdf.text('A magical story created just for ' + child, W/2, H*0.58, {align:'center'});
     }
 
-    setEngFont(9); pdf.setTextColor(160, 130, 100);
-    pdf.text('lifebooksil.com', W/2, H*0.72, {align:'center'});
+    // No site address here — the domain was cancelled (business closed
+    // 2026-12-01). The logo above is the only branding until a new home exists.
 
     // ── SAVE ──────────────────────────────────────────────────────────────
     p(98, typeof i18nT === 'function' ? i18nT('pdfSaving') : 'Saving PDF...');
