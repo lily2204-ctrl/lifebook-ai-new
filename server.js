@@ -136,6 +136,60 @@ async function callWriterJson(model, prompt, label, bookId) {
   catch { return {}; }
 }
 
+// ── Photo gate — the uploaded photo is judged the moment it arrives ──────────
+// Owner mandate 2026-12-14. The deleted STEP 1 "check" could not fail: eight
+// free-text fields, no verdict, its own catch swallowing every error. This is
+// the opposite shape — boolean fields only, and rejection ONLY on a CONFIDENT
+// no (owner rule: "אולי מטושטש" is a question for the eye, not a rejection).
+// Proved before implementation on 10 subjects — 5 obvious fakes, 3 hard cases
+// (blurry, two kids, half-hidden face), 1 borderline soft-focus that MUST pass,
+// 1 real control — 10/10 in both directions. The wording below is the exact
+// wording that was measured; see tools/debug/photo-gate-experiment.mjs.
+const PHOTO_GATE_QUESTION = `You are inspecting ONE image a parent uploaded as the reference photo for a personalized children's book. Every illustration of the child will be derived from this image, so it must be a usable identity reference.
+Return ONLY a JSON object with exactly these fields:
+{
+  "is_photograph": boolean,        // a real photograph, not a drawing/illustration/painting/render
+  "contains_child": boolean,       // at least one child (approx. age 0-12) is visible
+  "single_clear_child_face": boolean, // exactly one child whose face is clearly visible, sharp, mostly unobstructed
+  "usable_as_identity_reference": boolean, // overall: could an artist paint THIS child's recognizable portrait from this image alone
+  "confident": boolean,            // true ONLY if you are certain of usable_as_identity_reference either way; borderline/unsure = false
+  "reason": string                 // one short sentence
+}`;
+
+async function validateReferencePhoto(photoDataUrl) {
+  const t0 = Date.now();
+  const r = await openai.chat.completions.create({
+    model: WRITER_MODEL,
+    response_format: { type: "json_object" },
+    max_completion_tokens: 16000, // reasoning model — a small cap returns EMPTY silently (measured)
+    messages: [{
+      role: "user",
+      content: [
+        { type: "text", text: PHOTO_GATE_QUESTION },
+        { type: "image_url", image_url: { url: photoDataUrl } },
+      ],
+    }],
+  });
+  const u = r.usage || {};
+  console.log(`[photo-check] [${WRITER_MODEL}] ${Math.round((Date.now() - t0) / 1000)}s — in ${u.prompt_tokens || 0} out ${u.completion_tokens || 0}` +
+    `${u.completion_tokens_details?.reasoning_tokens ? ` (reasoning ${u.completion_tokens_details.reasoning_tokens})` : ""}`);
+  try { return JSON.parse(r.choices?.[0]?.message?.content || "{}"); }
+  catch { return {}; }
+}
+
+// The friendly Hebrew rejection — plural, with the reason and a tip, per the
+// owner's wording of the mandate. The booleans pick the message; the gate
+// DECISION never depends on which message was picked.
+function photoGateMessage(v) {
+  if (v.is_photograph === false)
+    return "נראה שהתמונה שהעליתם היא איור או ציור, לא תצלום. כל איורי הספר מצוירים מתוך תצלום אמיתי — העלו בבקשה תמונה של הילד או הילדה מהמצלמה או מהגלריה.";
+  if (v.contains_child === false)
+    return "לא מצאנו ילד או ילדה בתמונה שהעליתם. העלו בבקשה תצלום שבו הילד או הילדה נראים בבירור.";
+  if (v.single_clear_child_face === false)
+    return "קשה לזהות בתמונה פנים ברורות של ילד אחד — אולי יש בה כמה ילדים, או שהפנים מוסתרות או מטושטשות. העלו בבקשה תצלום שבו הילד או הילדה לבד, והפנים גלויות, חדות ומוארות.";
+  return "מהתמונה הזו יהיה קשה לצייר את הילד או הילדה בצורה מדויקת. העלו בבקשה תצלום חד ומואר שבו הפנים נראות היטב.";
+}
+
 // ── Image-to-image identity pipeline helpers ──────────────────────────────────
 // Law 1.3 draws a line between a POINTER at the reference photograph and a
 // DESCRIPTION of what is in it. A pointer is allowed and useful; a description
@@ -1895,6 +1949,42 @@ async function sendBookReadyEmail(book) {
     await alertOwnerEmailNotDelivered(book, `Resend send failed: ${err.message}`);
   }
 }
+
+// The photo gate endpoint. Three outcomes, never a fourth:
+//   pass:true   — the wizard continues to crop.
+//   pass:false  — a CONFIDENT no; message carries the reason and a tip.
+//   HTTP 503    — the CHECK ITSELF failed (API error, no verdict). Owner rule:
+//                 a failed check is a stop with "try again", never a pass. A
+//                 gate that passes what it could not inspect is the deleted
+//                 STEP 1 all over again.
+app.post("/api/photo-check", async (req, res) => {
+  const failStop = "לא הצלחנו לבדוק את התמונה כרגע — נסו שוב בעוד רגע.";
+  try {
+    const photo = (req.body || {}).photo || "";
+    if (!photo.startsWith("data:image/")) {
+      return res.status(400).json({ status: "error", message: "לא התקבלה תמונה לבדיקה — נסו להעלות שוב." });
+    }
+    const v = await validateReferencePhoto(photo);
+    // No boolean verdict = the check failed, whatever the transport said.
+    if (typeof v.is_photograph !== "boolean" ||
+        typeof v.usable_as_identity_reference !== "boolean" ||
+        typeof v.confident !== "boolean") {
+      console.error(`[photo-check] no usable verdict: ${JSON.stringify(v).slice(0, 300)}`);
+      return res.status(503).json({ status: "error", message: failStop });
+    }
+    // The measured rule: reject ONLY on a confident no. Unsure → pass through
+    // to the owner's eye (law 1's comparison sheet is the backstop).
+    const certainNo = v.confident === true &&
+      (v.is_photograph === false || v.usable_as_identity_reference === false);
+    console.log(`[photo-check] photo=${v.is_photograph} child=${v.contains_child} face=${v.single_clear_child_face} ` +
+      `usable=${v.usable_as_identity_reference} confident=${v.confident} → ${certainNo ? "REJECT" : "pass"} — ${v.reason || ""}`);
+    if (certainNo) return res.json({ status: "ok", pass: false, message: photoGateMessage(v) });
+    return res.json({ status: "ok", pass: true });
+  } catch (err) {
+    console.error(`[photo-check] check failed: ${err.message}`);
+    return res.status(503).json({ status: "error", message: failStop });
+  }
+});
 
 app.post("/api/books/create", async (req, res) => {
   try {
