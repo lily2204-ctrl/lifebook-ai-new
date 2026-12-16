@@ -24,6 +24,12 @@ import {
   MEASURED_IMAGE_COST, SPEND_DAILY_CALL_LIMIT, SPEND_DAILY_DOLLAR_CAP,
   SPEND_WARN_FRACTION, SpendCapError,
 } from "./spend.js";
+// Law 2 — exact 2:3, measured on the pixels that actually came back (owner
+// mandate 2026-12-16). Imported, never re-typed, for the same reason as the
+// other laws: tools/law2-proof.mjs imports law2.js, so the gate it proves is
+// the gate that runs. normalizeImageToBase64 — the single funnel every
+// returned image passes through — now lives there, with the gate inside it.
+import { normalizeImageToBase64 } from "./law2.js";
 // Law 4 — the world moves and the plot is a plot. Wizard only, by owner ruling:
 // a template carries its own cast, places and bible, and law 4 would fight it.
 // Imported rather than re-typed for the same reason as laws 1 and 3 — the test
@@ -811,16 +817,10 @@ function sanitizeImagePrompt(text = "", where = "") {
 // pipeline now does — not from describing her and hoping two models agree.
 // Nothing replaces it. The photograph is the description.
 
-async function normalizeImageToBase64(imageItem) {
-  if (!imageItem) return null;
-  if (imageItem?.b64_json) return imageItem.b64_json;
-  if (imageItem?.url) {
-    const r   = await fetch(imageItem.url);
-    const arr = await r.arrayBuffer();
-    return Buffer.from(arr).toString("base64");
-  }
-  return null;
-}
+// normalizeImageToBase64 moved to law2.js (2026-12-16) — the single funnel
+// every returned image passes through now measures the actual pixels and
+// refuses anything that is not exact 2:3 portrait. It lives there so
+// tools/law2-proof.mjs can exercise the very function the pipeline runs.
 
 // ─── Supabase Storage helper ──────────────────────────────────────────────────
 // Uploads a base64 image to Supabase Storage bucket "book-images".
@@ -3525,7 +3525,7 @@ async function runBookGenerationInner(bookId, opts = {}) {
                   generatePageImageV2(refBuf, coverPrompt),
                   new Promise((_, reject) => setTimeout(() => reject(new Error("early cover timed out after 180s")), 180000)),
                 ]);
-                return await normalizeImageToBase64(resp?.data?.[0]);
+                return await normalizeImageToBase64(resp?.data?.[0], `${bookId} early-cover`);
               } catch (err) {
                 console.warn(`generate-full [${bookId}]: the early cover failed — ${err.message}. STEP 3+4a will draw the cover in the ordinary way; nothing is lost but the head start.`);
                 return null;
@@ -4297,7 +4297,7 @@ async function runBookGenerationInner(bookId, opts = {}) {
         const scenePrompt = `${styleLock} ${scene}${bibleHint || skinToneHint} Portrait orientation. Compose the frame freely — the scene may use the full height of the portrait. Every character's full head, hair, and shoulders visible with clear space above; never cropped at the top. No English text or signs; any visible signage should be blank or in Hebrew. NO text, letters, words, numbers, captions, labels, titles, watermarks, logos, or speech bubbles inside the image.`;
         // Single attempt here — the outer wrapper provides the retry loop.
         const resp = await generatePageImageV2(referenceBuffer, scenePrompt);
-        return normalizeImageToBase64(resp?.data?.[0]);
+        return normalizeImageToBase64(resp?.data?.[0], `${bookId} page-${pageIndex}`);
       }
 
       // Retry wrapper: up to 2 retries, 180s timeout per attempt.
@@ -4407,7 +4407,7 @@ async function runBookGenerationInner(bookId, opts = {}) {
           generatePageImageV2(referenceBuffer, coverScenePrompt),
           new Promise((_, reject) => setTimeout(() => reject(new Error("cover timed out after 180s")), 180000))
         ]);
-        return normalizeImageToBase64(resp?.data?.[0]);
+        return normalizeImageToBase64(resp?.data?.[0], `${bookId} cover`);
       }
 
       async function saveCoverImage(base64) {
