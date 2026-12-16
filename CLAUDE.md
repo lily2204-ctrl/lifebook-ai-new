@@ -253,7 +253,7 @@ async function uploadImageToStorage(bookId, imageName, base64data) {
 | `/api/books/create` | POST | Creates book, uploads user photos to Storage |
 | `/api/books/:id/generate-full` | POST | Full pipeline — background IIFE, returns 200 immediately |
 | `/api/books/:id` | GET | Fetch full book including image URLs — used by all pages |
-| `/api/books/:id/unlock` | POST | Manual unlock (dev only) |
+| `/api/books/:id/unlock` | POST | Manual unlock — admin JWT only (owner ruling 2026-12-15); atomic claim, replay sends no emails |
 | `/api/books/:id/resend-email` | POST | Resend book ready link |
 | `/api/books/:id/update-photo` | POST | Update cropped photo — uploads to Storage |
 | `/api/books/:id/print-pdf` | POST | Print PDF generation (admin token) — `feature/print-pdf` branch |

@@ -152,16 +152,11 @@ async function init() {
   try {
     statusEl.textContent = typeof i18nT === 'function' ? i18nT('confirmingPayment') : "Confirming your payment...";
 
-    // If redirected from Gumroad, call /unlock immediately (webhook may not have fired yet)
-    const source = new URLSearchParams(window.location.search).get("source");
-    if (source === "gumroad" && bookId) {
-      try {
-        console.log("[success] source=gumroad — calling /unlock for bookId:", bookId);
-        await fetch(API + "/api/books/" + bookId + "/unlock", { method: "POST" });
-      } catch (unlockErr) {
-        console.warn("[success] /unlock call failed:", unlockErr.message);
-      }
-    }
+    // The old "source=gumroad → call /unlock from the browser" shortcut is
+    // gone (owner ruling 2026-12-15, group א): /unlock is admin-only now, so a
+    // browser call could never succeed — and it was the open door that let
+    // anyone with a bookId unlock a paid book for free. The Gumroad webhook
+    // does the real unlock; this page just polls for it below.
 
     // Poll up to 30×2s = 60 seconds for purchaseUnlocked (waits for webhook)
     let book     = null;
