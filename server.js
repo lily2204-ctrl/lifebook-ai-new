@@ -679,6 +679,15 @@ function resolveStyle(raw) {
 
 const resend = new Resend(process.env.RESEND_API_KEY);
 
+// The sender address of EVERY outgoing email — owner mandate 2026-12-16.
+// lifebooksil.com was cancelled with the business (2026-12-01), so a sender
+// built on it is a mail that may never arrive. For the private period the
+// default is Resend's own onboarding domain, which needs no DNS at all; at
+// launch the new domain goes into EMAIL_FROM in .env and nothing in the code
+// changes. One constant, used by all nine send sites — a second hardcoded
+// sender anywhere below is a regression.
+const EMAIL_FROM = process.env.EMAIL_FROM || "Lifebook <onboarding@resend.dev>";
+
 // ─── Admin Auth ───────────────────────────────────────────────────────────────
 const ADMIN_USERNAME      = process.env.ADMIN_USERNAME      || "";
 const ADMIN_PASSWORD_HASH = process.env.ADMIN_PASSWORD_HASH || "";
@@ -1143,7 +1152,7 @@ async function alertOwnerBookFailed(bookId, childName, missing, reason) {
     // Resend resolves with { error } instead of throwing — checked, or this
     // alert mail silently "succeeds" on a 401 (proved live 2026-12-14).
     const { error: sendErr } = await resend.emails.send({
-      from: "Lifebook <lifebooks@lifebooksil.com>",
+      from: EMAIL_FROM,
       to: ownerEmail,
       subject: `❌ ספר נכשל — חסרים איורים — ${childName || bookId.substring(0, 8)}`,
       text: `הפקת הספר נכשלה. חסרים איורים, ולכן הספר לא נשלח ללקוחה.\n\n${lines.join("\n")}\n`,
@@ -1181,7 +1190,7 @@ async function alertOwnerSpend(level, s) {
   if (!process.env.RESEND_API_KEY || !ownerEmail) return;
   try {
     const { error: sendErr } = await resend.emails.send({
-      from: "Lifebook <lifebooks@lifebooksil.com>",
+      from: EMAIL_FROM,
       to: ownerEmail,
       subject: level === "cap"
         ? `🛑 תקרת ההוצאה היומית נחצתה — המנוע נעצר (${s.day})`
@@ -1236,7 +1245,7 @@ async function alertOwnerEmailNotDelivered(book, reason) {
     // Same Resend { error } check as everywhere in this chain — without it the
     // owner mail "succeeds" on a 401 and the alert claim is hollow.
     const { error: sendErr } = await resend.emails.send({
-      from: "Lifebook <lifebooks@lifebooksil.com>",
+      from: EMAIL_FROM,
       to: ownerEmail,
       subject: `⚠️ מייל "הספר מוכן" לא נשלח ללקוחה — ${book.childName || book.bookId.substring(0, 8)}`,
       text: `הספר מוכן אבל הלקוחה לא קיבלה את הקישור. אפשר להעביר לה אותו ידנית.\n\n${lines.join("\n")}\n`,
@@ -1480,7 +1489,7 @@ async function sendPaymentConfirmationEmail(book) {
     // 2026-12-14) — without this check the catch below is dead code and the
     // success log lies.
     const { error: sendErr } = await resend.emails.send({
-      from:    "Lifebook <lifebooks@lifebooksil.com>",
+      from:    EMAIL_FROM,
       to:      book.customerEmail,
       subject: lang === "en"
         ? `✅ Payment received — ${childName}'s book is on its way!`
@@ -1659,7 +1668,7 @@ async function sendPrintOrderConfirmationEmail(book) {
     // Resend resolves with { error } instead of throwing (proved live
     // 2026-12-14) — without this check the catch below is dead code.
     const { error: sendErr } = await resend.emails.send({
-      from:    "Lifebook <lifebooks@lifebooksil.com>",
+      from:    EMAIL_FROM,
       to:      book.customerEmail,
       subject: lang === "en"
         ? `✅ Thank you! ${childName}'s printed book is on its way`
@@ -1811,7 +1820,7 @@ async function sendPrintSentToPressEmail(book, orderRefs = {}) {
     // Resend resolves with { error } instead of throwing (proved live
     // 2026-12-14) — without this check the catch below is dead code.
     const { error: sendErr } = await resend.emails.send({
-      from:    "Lifebook <lifebooks@lifebooksil.com>",
+      from:    EMAIL_FROM,
       to:      book.customerEmail,
       subject: lang === "en"
         ? `🖨️ ${childName}'s book has gone to print`
@@ -1957,7 +1966,7 @@ async function sendBookReadyEmail(book) {
     // {"error":{"statusCode":401}}. So the returned error must be checked, or
     // the alert below can never fire for an API-level failure.
     const { error: sendErr } = await resend.emails.send({
-      from: "Lifebook <lifebooks@lifebooksil.com>",
+      from: EMAIL_FROM,
       to:   book.customerEmail,
       subject: lang === "en"
         ? `✨ ${childName}'s book is ready! "${bookTitle}"`
@@ -5038,7 +5047,7 @@ app.post("/api/contact", async (req, res) => {
     // 2026-12-14) — without these checks the endpoint answers ok:true while
     // neither mail went anywhere.
     const { error: adminErr } = await resend.emails.send({
-      from:    "Lifebook Contact <lifebooks@lifebooksil.com>",
+      from:    EMAIL_FROM,
       to:      [adminEmail],
       replyTo: email,
       subject: `[Contact] ${subjectLine} — from ${name}`,
@@ -5078,7 +5087,7 @@ app.post("/api/contact", async (req, res) => {
     // ── Auto-reply to sender ──────────────────────────────────────────────────
     if (adminErr) throw new Error(`Resend rejected the admin notify: ${adminErr.message} (${adminErr.name || adminErr.statusCode || "no code"})`);
     const { error: replyErr } = await resend.emails.send({
-      from:    "Lifebook <lifebooks@lifebooksil.com>",
+      from:    EMAIL_FROM,
       to:      [email],
       subject: "We got your message! 📖",
       html: `
