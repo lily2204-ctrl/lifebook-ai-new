@@ -12,6 +12,18 @@ import bcrypt from "bcryptjs";
 import jwt    from "jsonwebtoken";
 import { scoreImagePrompts } from "./composition-gate.js";
 import { RATE_LIMIT_MAX_ATTEMPTS, isRateLimit, rateLimitWaitMs } from "./ratelimit.js";
+// Daily spend protection — owner mandate 2026-12-16. Imported, never re-typed:
+// tools/spend-proof.mjs proves the gate by importing spend.js, so the rule it
+// proves is the rule that runs. The gate sits INSIDE every function that calls
+// OpenAI (callWriter, validateReferencePhoto, generatePageImageV2, the health
+// check) — not only at endpoints — so a book that crosses the cap MID-RUN
+// stops at the next call, and no new call path can be added without walking
+// past the gate.
+import {
+  initSpend, assertSpendAllowed, recordSpend, getDaySpend, spendDay,
+  MEASURED_IMAGE_COST, SPEND_DAILY_CALL_LIMIT, SPEND_DAILY_DOLLAR_CAP,
+  SPEND_WARN_FRACTION, SpendCapError,
+} from "./spend.js";
 // Law 4 — the world moves and the plot is a plot. Wizard only, by owner ruling:
 // a template carries its own cast, places and bible, and law 4 would fight it.
 // Imported rather than re-typed for the same reason as laws 1 and 3 — the test
@@ -137,12 +149,22 @@ const EDITOR_MODEL = process.env.EDITOR_MODEL || WRITER_MODEL;
 //     invisible in `completion_tokens` alone, so they are printed separately.
 async function callWriter(model, prompt, label, bookId) {
   const t0 = Date.now();
-  const r = await openai.chat.completions.create({
-    model,
-    response_format: { type: "json_object" },
-    messages: [{ role: "user", content: prompt }],
-    max_completion_tokens: 16000,
-  });
+  // Spend gate (owner mandate 2026-12-16): checked before the call leaves the
+  // process; the call is recorded even if it throws, because an attempted call
+  // may still bill. Text calls carry dollars=0 in the ledger — see spend.js
+  // for why — and are guarded by the daily CALL limit.
+  await assertSpendAllowed("text");
+  let r;
+  try {
+    r = await openai.chat.completions.create({
+      model,
+      response_format: { type: "json_object" },
+      messages: [{ role: "user", content: prompt }],
+      max_completion_tokens: 16000,
+    });
+  } finally {
+    await recordSpend("text", { bookId });
+  }
   const u = r.usage || {};
   console.log(`generate-full [${bookId}]: ${label} [${model}] ${Math.round((Date.now() - t0) / 1000)}s — in ${u.prompt_tokens || 0} out ${u.completion_tokens || 0}` +
     `${u.completion_tokens_details?.reasoning_tokens ? ` (reasoning ${u.completion_tokens_details.reasoning_tokens})` : ""}`);
@@ -180,18 +202,27 @@ Return ONLY a JSON object with exactly these fields:
 
 async function validateReferencePhoto(photoDataUrl) {
   const t0 = Date.now();
-  const r = await openai.chat.completions.create({
-    model: WRITER_MODEL,
-    response_format: { type: "json_object" },
-    max_completion_tokens: 16000, // reasoning model — a small cap returns EMPTY silently (measured)
-    messages: [{
-      role: "user",
-      content: [
-        { type: "text", text: PHOTO_GATE_QUESTION },
-        { type: "image_url", image_url: { url: photoDataUrl } },
-      ],
-    }],
-  });
+  // Spend gate (owner mandate 2026-12-16). When the cap is reached this throws,
+  // the /api/photo-check catch answers "לא הצלחנו לבדוק" and the upload is
+  // refused — the gate fails CLOSED, never silently passes a photo unchecked.
+  await assertSpendAllowed("photo-check");
+  let r;
+  try {
+    r = await openai.chat.completions.create({
+      model: WRITER_MODEL,
+      response_format: { type: "json_object" },
+      max_completion_tokens: 16000, // reasoning model — a small cap returns EMPTY silently (measured)
+      messages: [{
+        role: "user",
+        content: [
+          { type: "text", text: PHOTO_GATE_QUESTION },
+          { type: "image_url", image_url: { url: photoDataUrl } },
+        ],
+      }],
+    });
+  } finally {
+    await recordSpend("photo-check");
+  }
   const u = r.usage || {};
   console.log(`[photo-check] [${WRITER_MODEL}] ${Math.round((Date.now() - t0) / 1000)}s — in ${u.prompt_tokens || 0} out ${u.completion_tokens || 0}` +
     `${u.completion_tokens_details?.reasoning_tokens ? ` (reasoning ${u.completion_tokens_details.reasoning_tokens})` : ""}`);
@@ -587,6 +618,13 @@ async function generatePageImageV2(referenceBuffer, scenePrompt, attempt = 0, ra
     typeof msg === "string" &&
     (msg.includes("safety system") || msg.includes("content_policy") || msg.includes("rejected") || msg.includes("moderation_blocked"));
 
+  // Spend gate (owner mandate 2026-12-16). This function recurses for its
+  // retries, so the gate and the ledger see EVERY attempt, not every page: a
+  // book that crosses the dollar cap mid-run is stopped at the next attempt,
+  // which is the hard stop the mandate asks for. A successful attempt records
+  // the measured image cost; a failed one records the call with dollars=0 (a
+  // refusal bills input tokens only — a rounding error next to the output).
+  await assertSpendAllowed("image");
   try {
     const imageFile = await toFile(referenceBuffer, "reference.png", { type: "image/png" });
     const resp = await openai.images.edit({
@@ -596,8 +634,10 @@ async function generatePageImageV2(referenceBuffer, scenePrompt, attempt = 0, ra
       size:    "1024x1536",
       quality: "high",
     });
+    await recordSpend("image", { dollars: MEASURED_IMAGE_COST });
     return resp;
   } catch (err) {
+    await recordSpend("image", { dollars: 0 });
     // Rate limit first: it is not a safety refusal and must not consume the
     // generic error budget, because the prompt is fine and only time will fix
     // it. Its own counter, so a throttled book waits instead of failing.
@@ -1114,6 +1154,54 @@ async function alertOwnerBookFailed(bookId, childName, missing, reason) {
   }
 }
 
+// ─── Spend alerts — owner mandate 2026-12-16 ─────────────────────────────────
+// "התראה אליי בחציית סף ועצירה קשה מעבר לו". Two levels, each fired once per
+// day: "warn" when 80% of either daily limit is crossed, "cap" when the hard
+// stop engages. Same shape as alertOwnerBookFailed: the loud log block is the
+// guarantee; the email is best-effort and needs RESEND_API_KEY + ADMIN_EMAIL.
+async function alertOwnerSpend(level, s) {
+  const title = level === "cap"
+    ? "DAILY SPEND CAP REACHED — HARD STOP (no further OpenAI calls today)"
+    : `SPEND WARNING — ${Math.round(SPEND_WARN_FRACTION * 100)}% of a daily limit crossed`;
+  const lines = [
+    `day         ${s.day}`,
+    `calls       ${s.calls} / ${s.callLimit}`,
+    `dollars     $${s.dollars.toFixed(2)} / $${s.dollarCap.toFixed(2)} (measured image spend)`,
+    `triggered   by a "${s.kind}" call`,
+    `time        ${new Date().toISOString()}`,
+    `limits      SPEND_DAILY_CALL_LIMIT / SPEND_DAILY_DOLLAR_CAP (env; reset at local midnight)`,
+  ];
+  console.error(
+    `\n${"!".repeat(72)}\n` +
+    `!!  ${title}\n` +
+    lines.map(l => `!!  ${l}`).join("\n") +
+    `\n${"!".repeat(72)}\n`
+  );
+  const ownerEmail = process.env.ADMIN_EMAIL;
+  if (!process.env.RESEND_API_KEY || !ownerEmail) return;
+  try {
+    const { error: sendErr } = await resend.emails.send({
+      from: "Lifebook <lifebooks@lifebooksil.com>",
+      to: ownerEmail,
+      subject: level === "cap"
+        ? `🛑 תקרת ההוצאה היומית נחצתה — המנוע נעצר (${s.day})`
+        : `⚠️ התראת הוצאה — נחצו ${Math.round(SPEND_WARN_FRACTION * 100)}% מהמגבלה היומית (${s.day})`,
+      text: (level === "cap"
+        ? `תקרת ההוצאה היומית נחצתה. כל קריאה נוספת ל-OpenAI נחסמת היום (עצירה קשה).\n\n`
+        : `נחצו ${Math.round(SPEND_WARN_FRACTION * 100)}% מאחת המגבלות היומיות. המנוע ממשיך לעבוד; זו התראה בלבד.\n\n`) +
+        lines.join("\n") + "\n",
+    });
+    if (sendErr) throw new Error(`Resend rejected the send: ${sendErr.message}`);
+  } catch (err) {
+    console.error(`alertOwnerSpend: owner email failed: ${err.message}`);
+  }
+}
+
+// The gate reads the ledger through the same Supabase client everything else
+// uses, and alerts through the function above. One init, at load, before any
+// request can arrive.
+initSpend(supabase, alertOwnerSpend);
+
 // Owner ruling 2026-12-14 (fix 2d): "מייל שלא נשלח ללקוחה — התראה אליי. לקוחה
 // ששילמה חייבת לקבל את הקישור." The book-ready email deliberately never throws
 // (an email failure must not fail a finished book), which until now meant the
@@ -1342,11 +1430,20 @@ app.get("/api/test-openai", async (req, res) => {
     // it exercises the model the engine actually calls; this one named gpt-4o-mini,
     // which is retired on 2026-01-14 and no longer used anywhere in the pipeline,
     // so it would have started failing while the engine was perfectly healthy.
-    const completion = await openai.chat.completions.create({
-      model: WRITER_MODEL,
-      messages: [{ role: "user", content: "Say hello in one word." }],
-      max_tokens: 10
-    });
+    // Spend gate + ledger like every other OpenAI call — the health check is
+    // also the cheapest live proof that the gate-then-record path works
+    // end-to-end (tools/spend-proof.mjs phase 3 uses it for exactly that).
+    await assertSpendAllowed("health");
+    let completion;
+    try {
+      completion = await openai.chat.completions.create({
+        model: WRITER_MODEL,
+        messages: [{ role: "user", content: "Say hello in one word." }],
+        max_tokens: 10
+      });
+    } finally {
+      await recordSpend("health");
+    }
     const reply = completion.choices?.[0]?.message?.content || "(no reply)";
     console.log(`[test-openai] success — reply: ${reply}`);
     return res.json({ status: "ok", reply, keySnippet });
@@ -2928,7 +3025,38 @@ function buildCoverScenePrompt(styleLock, story) {
   return `${styleLock} ${coverScene}${composition ? ` ${composition}` : ""} ONE scene only: the hero appears EXACTLY ONCE in the image. NO montage, NO collage, NO inset panels, NO vignettes, NO split panels, NO repeated figures, no character sheet, no multiple poses. Portrait orientation. The scene may use the full height of the portrait. The child's full head, hair, and shoulders visible with clear space above; never cropped at the top. No English text or signs; any visible signage should be blank or in Hebrew. NO text, letters, words, numbers, captions, titles, watermarks, logos, or speech bubbles inside the image.`;
 }
 
+// ─── The duplicate-generation lock — owner mandate 2026-12-16 ────────────────
+// "שתי קריאות זהות = ספר אחד, לא שניים." Every route that generates — the
+// public generate-full endpoint, resumeAfterPayment, regenerate-page, the
+// admin delegate — funnels through runBookGeneration, so the lock lives HERE,
+// at the single entry, for the same reason the resume refusal does. The check
+// and the add are synchronous (no await between them), so two parallel
+// requests cannot both pass: node runs them one after the other, the first
+// takes the lock, the second sees it.
+//
+// A duplicate is IGNORED, not queued: the run already in flight is producing
+// exactly the book the duplicate asked for. Sequential duplicates (the first
+// run already finished) proceed into runBookGenerationInner and draw nothing —
+// it skips every illustration that already exists — so "one book, not two"
+// holds in both orderings. The lock is in-process only, which is sufficient:
+// this engine is a single local process, and across restarts the resume-safety
+// just described is the guard.
+const generating = new Set();
+function generationInFlight(bookId) { return generating.has(bookId); }
 async function runBookGeneration(bookId, opts = {}) {
+  if (generating.has(bookId)) {
+    console.warn(`generate-full [${bookId}]: DUPLICATE IGNORED — a generation for this book is already running in this process. Two identical calls make one book, not two.`);
+    return;
+  }
+  generating.add(bookId);
+  try {
+    return await runBookGenerationInner(bookId, opts);
+  } finally {
+    generating.delete(bookId);
+  }
+}
+
+async function runBookGenerationInner(bookId, opts = {}) {
     try {
       const book = await getBook(bookId);
       if (!book) { console.error("generate-full: book not found", bookId); return; }
@@ -4587,6 +4715,28 @@ async function resumeAfterPayment(bookId, source) {
   resuming.add(bookId);
   const t0 = Date.now();
   try {
+    // The duplicate-generation lock (2026-12-16) changed what "a webhook lands
+    // while generate-full is still running" means: runBookGeneration now
+    // IGNORES a call for a book already in flight, so charging ahead here
+    // would measure a half-written book and declare a false failure — or, in
+    // the narrow window where the original run just decided to stop at the
+    // preview, strand a paid book. So: wait for the in-flight run to release
+    // the lock, THEN measure and resume. The original run re-reads the paid
+    // flag at its own split point, so most of the time the wait ends with
+    // nothing left to draw. The timeout is generous (a book takes minutes);
+    // past it we proceed anyway and let the loud verdict below speak.
+    if (generationInFlight(bookId)) {
+      console.log(`resume-after-payment [${bookId}]: a generation run is already in flight — waiting for it to finish before judging`);
+      const waitStart = Date.now();
+      while (generationInFlight(bookId) && Date.now() - waitStart < 20 * 60 * 1000) {
+        await new Promise(r => setTimeout(r, 5000));
+      }
+      if (generationInFlight(bookId)) {
+        console.error(`resume-after-payment [${bookId}]: the in-flight run did NOT finish within 20 minutes — proceeding to the verdict anyway`);
+      } else {
+        console.log(`resume-after-payment [${bookId}]: the in-flight run finished after ${Math.round((Date.now() - waitStart) / 1000)}s — measuring what is left`);
+      }
+    }
     // getBook, not getBookLight: the light read drops cover_image and
     // full_images, and missingIllustrations() looks at exactly those two — it
     // would have reported every illustration missing on every book.
@@ -4637,8 +4787,32 @@ async function resumeAfterPayment(bookId, source) {
 app.post("/api/books/:bookId/generate-full", async (req, res) => {
   const bookId = req.params.bookId;
 
+  // The hard stop at the door (owner mandate 2026-12-16). The same gate also
+  // sits inside every OpenAI-calling function — this check exists so a capped
+  // day answers 429 BEFORE a background run starts and half-fails, and so the
+  // caller is told instead of watching a book quietly never appear. Fail
+  // closed: an unreadable ledger refuses too (the gate throws either way).
+  try {
+    await assertSpendAllowed("generate-full");
+  } catch (err) {
+    console.error(`generate-full [${bookId}]: REFUSED at the door — ${err.message}`);
+    return res.status(429).json({ status: "error", spendCap: true, message: err.message });
+  }
+
+  // The honest duplicate answer. The authoritative lock is inside
+  // runBookGeneration (check+add are synchronous there, so this read cannot
+  // race it) — this flag only tells the caller the truth about what this
+  // call will do: start a book, or start nothing because one is in flight.
+  const duplicate = generationInFlight(bookId);
+
   // Respond immediately so crop.js can redirect to preview
-  res.json({ status: "ok", message: "Generation started in background" });
+  res.json({
+    status: "ok",
+    duplicate,
+    message: duplicate
+      ? "A generation for this book is already running — this call starts nothing (one book, not two)"
+      : "Generation started in background",
+  });
 
   // Run everything async — errors are caught and recorded on the book
   runBookGeneration(bookId, {
