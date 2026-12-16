@@ -30,6 +30,13 @@ import {
 // the gate that runs. normalizeImageToBase64 — the single funnel every
 // returned image passes through — now lives there, with the gate inside it.
 import { normalizeImageToBase64 } from "./law2.js";
+// Delivery immunity — owner mandate 2026-12-16 (group ד). recordFailure is the
+// failure record that survives a database crash (local file, sync append,
+// never throws); the safety net catches what nothing else caught. Imported,
+// never re-typed: tools/delivery-immunity-proof.mjs imports failsafe.js, so
+// the recorder it proves is the recorder that runs.
+import { recordFailure, installProcessSafetyNet } from "./failsafe.js";
+installProcessSafetyNet();
 // Law 4 — the world moves and the plot is a plot. Wizard only, by owner ruling:
 // a template carries its own cast, places and bible, and law 4 would fight it.
 // Imported rather than re-typed for the same reason as laws 1 and 3 — the test
@@ -1145,6 +1152,9 @@ async function alertOwnerBookFailed(bookId, childName, missing, reason) {
     lines.map(l => `!!  ${l}`).join("\n") +
     `\n${"!".repeat(72)}\n`
   );
+  // Group ד: the local record is written BEFORE the email attempt, so it
+  // exists even if Resend (or the network, or the process) dies mid-alert.
+  recordFailure("book-generation-failed", { bookId, child: childName || null, missing, reason });
   // new Resend() succeeds without a key, so the key itself is the real guard.
   const ownerEmail = process.env.ADMIN_EMAIL;
   if (!process.env.RESEND_API_KEY || !ownerEmail) return;
@@ -1239,6 +1249,17 @@ async function alertOwnerEmailNotDelivered(book, reason) {
     lines.map(l => `!!  ${l}`).join("\n") +
     `\n${"!".repeat(72)}\n`
   );
+  // Group ד: a paid customer without her link is the one failure that must
+  // survive EVERYTHING — the log scrolling away, Resend being down, the DB
+  // being down. The local record is written before the email is even tried.
+  recordFailure("book-ready-email-not-delivered", {
+    bookId:   book.bookId,
+    child:    book.childName || null,
+    customer: book.customerEmail || null,
+    paid:     book.purchaseUnlocked === true,
+    reason,
+    link:     `${appUrl}/delivery.html?bookId=${book.bookId}`,
+  });
   const ownerEmail = process.env.ADMIN_EMAIL;
   if (!process.env.RESEND_API_KEY || !ownerEmail) return;
   try {
@@ -1469,6 +1490,37 @@ app.get("/api/books/:bookId", async (req, res) => {
   try {
     const book = await getBook(req.params.bookId);
     if (!book) return res.status(404).json({ status: "error", message: "Book not found" });
+
+    // ── Pre-payment read protection — owner mandate 2026-12-16 (group ד) ────
+    // This endpoint used to hand the ENTIRE book to anyone holding the bookId:
+    // the parent's email address, all 12 pages of story text, all 12
+    // illustration URLs — before a shekel was paid. The product sells a book
+    // whose preview is the cover + the first two pages; the API must sell the
+    // same thing. "Paid" here matches reader.html's own gate: purchaseUnlocked
+    // OR paymentStatus === "paid" (a printed-format order is paid too).
+    //
+    // The shaping preserves every SHAPE the unpaid pages rely on — pages keeps
+    // its full length (step tracker counts it), fullImages keeps its full
+    // length (readiness counts filter(Boolean)) — only the CONTENT beyond the
+    // preview window is blanked. Title and subtitle stay: they are the
+    // preview's sales pitch. The parent's email is simply never anyone's
+    // business on a public endpoint — it is stripped whenever unpaid.
+    const paid = book.purchaseUnlocked === true || book.paymentStatus === "paid";
+    if (!paid) {
+      const PREVIEW_PAGES = 2;
+      book.customerEmail = "";
+      if (book.generatedBook && Array.isArray(book.generatedBook.pages)) {
+        book.generatedBook = {
+          title:    book.generatedBook.title    || "",
+          subtitle: book.generatedBook.subtitle || "",
+          pages:    book.generatedBook.pages.map((p, i) =>
+            i < PREVIEW_PAGES ? { text: p?.text || "" } : {}),
+        };
+      }
+      if (Array.isArray(book.fullImages)) {
+        book.fullImages = book.fullImages.map((img, i) => (i < PREVIEW_PAGES ? img : null));
+      }
+    }
     return res.json({ status: "ok", book });
   } catch (err) {
     return res.status(500).json({ status: "error", message: err?.message || "Failed to fetch book" });
@@ -4636,16 +4688,30 @@ async function runBookGenerationInner(bookId, opts = {}) {
         const completedBook = await getBookLight(bookId);
         console.log(`generate-full [${bookId}]: STEP 5 — purchaseUnlocked=${completedBook?.purchaseUnlocked}, email=${completedBook?.customerEmail || "none"}`);
         // Only send if book was paid (user might not have paid yet — that's ok,
-        // email will be triggered again by the payment webhook when they do pay)
-        if (completedBook?.purchaseUnlocked && completedBook?.customerEmail) {
+        // email will be triggered again by the payment webhook when they do pay).
+        // Group ד: the old condition here also required customerEmail — which
+        // routed a PAID book with no recorded address into the "not yet paid"
+        // branch below: a wrong log line and total silence, the exact case the
+        // no-address alert inside sendBookReadyEmail exists for. Paid is the
+        // only gate; the address question belongs to sendBookReadyEmail.
+        if (completedBook?.purchaseUnlocked) {
           console.log(`generate-full [${bookId}]: STEP 5 — calling sendBookReadyEmail...`);
           await sendBookReadyEmail(completedBook);
-          console.log(`generate-full [${bookId}]: STEP 5 — sendBookReadyEmail sent ✅`);
+          console.log(`generate-full [${bookId}]: STEP 5 — sendBookReadyEmail done ✅`);
         } else {
           console.log(`generate-full [${bookId}]: STEP 5 — book not yet paid, skipping book ready email (the payment webhook will trigger it on payment)`);
         }
       } catch (emailErr) {
-        console.error(`generate-full [${bookId}]: STEP 5 — sendBookReadyEmail failed: ${emailErr.message}`);
+        // Group ד: this catch used to be the last silent path — if the DB read
+        // above throws (Supabase down at the finish line), a paid customer may
+        // be owed a link and the only trace was one log line. Now it is as
+        // loud as every other undelivered-email case, and leaves a local
+        // record that survives the DB being the very thing that failed.
+        console.error(`generate-full [${bookId}]: STEP 5 — email step crashed: ${emailErr.message}`);
+        await alertOwnerEmailNotDelivered(
+          { bookId, childName, customerEmail: "", purchaseUnlocked: false, paymentStatus: "UNKNOWN — the email step crashed before it could be read" },
+          `STEP 5 email step crashed: ${emailErr.message} — paid status unknown; if this book was paid, the customer has no link`
+        );
       }
 
     } catch (err) {

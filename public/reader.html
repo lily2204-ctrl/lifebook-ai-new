@@ -230,6 +230,14 @@ nextBtn && nextBtn.addEventListener("click", function() {
   else { window.location.href = "delivery.html?bookId=" + encodeURIComponent(bookId); }
 });
 
+// Group ד (owner mandate 2026-12-16): story text comes from the wizard form
+// and the writing model — not trusted HTML. Escaped before every innerHTML.
+function escHtml(s) {
+  return String(s == null ? '' : s)
+    .replace(/&/g, '&amp;').replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+}
+
 function renderSinglePage(i) {
   var page = pages[i];
   if (!page) return;
@@ -253,7 +261,7 @@ function renderSinglePage(i) {
     container.style.overflow = 'hidden';
     container.innerHTML =
       '<div class="pc-text" style="background:' + colors.bg + '">' +
-        '<p style="color:' + colors.color + ';direction:' + (isHeb?'rtl':'ltr') + ';text-align:' + (isHeb?'right':'center') + '">' + text + '</p>' +
+        '<p style="color:' + colors.color + ';direction:' + (isHeb?'rtl':'ltr') + ';text-align:' + (isHeb?'right':'center') + '">' + escHtml(text) + '</p>' +
         '<span class="pg-num" style="color:' + colors.color + '">' + (i+1) + '</span>' +
       '</div>' +
       '<div class="pc-img" id="single-img-panel">' +
@@ -278,7 +286,7 @@ function buildGrid() {
     card.id = "grid-page-" + i;
     card.innerHTML =
       '<div class="pc-text" style="background:' + colors.bg + '">' +
-        '<p style="color:' + colors.color + ';direction:' + (isHeb?'rtl':'ltr') + ';text-align:' + (isHeb?'right':'center') + '">' + text + '</p>' +
+        '<p style="color:' + colors.color + ';direction:' + (isHeb?'rtl':'ltr') + ';text-align:' + (isHeb?'right':'center') + '">' + escHtml(text) + '</p>' +
         '<span class="pg-num" style="color:' + colors.color + '">' + (i+1) + '</span>' +
       '</div>' +
       '<div class="pc-img" id="gimg-' + i + '">' +
