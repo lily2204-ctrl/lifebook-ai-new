@@ -172,9 +172,20 @@
       <div class="card-title" id="storyDetailsTitle">Story details</div>
       <div class="input-group">
 
+        <!-- Owner ruling 2026-12-15 (titles, solution א): the FIRST name is
+             what the story and title use, exactly as typed. The full name is
+             optional, kept for the record and the future dedication screen,
+             and never reaches a writing or image model. -->
         <label class="input-label" id="lblName">
-          Child's name
+          Child's first name
           <input id="childName" type="text" placeholder="e.g. Emma, Noah..."/>
+          <span class="input-hint" id="nameHint">✨ This is the name that appears in the story</span>
+        </label>
+
+        <label class="input-label" id="lblFullName">
+          Full name (optional)
+          <input id="childFullName" type="text" placeholder="e.g. Emma Cohen"/>
+          <span class="input-hint" id="fullNameHint">For your record and the dedication — not used in the story</span>
         </label>
 
         <label class="input-label" id="lblAge">
@@ -312,7 +323,10 @@ const HE = {
   wizardTitle: 'צרו את הספר האישי שלכם',
   wizardSub: 'העלו תמונה, ספרו לנו על ילדכם, ובינה המלאכותית שלנו תיצור ספר מאויר בצורה מלאה — שיישלח לאימייל שלכם תוך דקות.',
   storyDetailsTitle: 'פרטי הסיפור',
-  lblName: 'שם הילד/ה',
+  lblName: 'שם פרטי של הילד/ה',
+  nameHint: '✨ זה השם שיופיע בסיפור, בדיוק כפי שתכתבו אותו',
+  lblFullName: 'שם מלא (לא חובה)',
+  fullNameHint: 'לרשומה ולהקדשה — לא ייכנס לסיפור',
   lblAge: 'גיל הילד/ה',
   ageDefault: 'בחרו גיל',
   lblGender: 'מין הילד/ה',
@@ -349,7 +363,10 @@ const EN = {
   wizardTitle: 'Create your personalized book',
   wizardSub: "Upload a photo, tell us about your child, and our AI creates a fully illustrated storybook — delivered to your email in minutes.",
   storyDetailsTitle: 'Story details',
-  lblName: "Child's name",
+  lblName: "Child's first name",
+  nameHint: '✨ This is the name that appears in the story, exactly as typed',
+  lblFullName: 'Full name (optional)',
+  fullNameHint: 'For your record and the dedication — not used in the story',
   lblAge: "Child's age",
   ageDefault: 'Select age',
   lblGender: "Child's gender",
@@ -400,7 +417,8 @@ function applyLang() {
   const ids = ['navBack','langToggle','stepLabel','wizardTitle','wizardSub','storyDetailsTitle',
     'styleTitle','photoTitle','uploadTitle','uploadText',
     'tip1','tip2','tip3','btnBack','btnContinue','modalTitle','modalSub',
-    'btnTakePhoto','btnGallery','tipsTitle','mtip1','mtip2','mtip3','emailHint'];
+    'btnTakePhoto','btnGallery','tipsTitle','mtip1','mtip2','mtip3','emailHint',
+    'nameHint','fullNameHint'];
   ids.forEach(id => {
     const el = document.getElementById(id);
     if (el && t[id]) el.textContent = t[id];
@@ -416,6 +434,7 @@ function applyLang() {
     }
   };
   setLabelText('lblName', t.lblName);
+  setLabelText('lblFullName', t.lblFullName);
   setLabelText('lblAge', t.lblAge);
   setLabelText('lblGender', t.lblGender);
   setLabelText('lblStory', t.lblStory);
@@ -433,6 +452,9 @@ function applyLang() {
 
   const childName = document.getElementById('childName');
   if (childName) childName.placeholder = isHe ? 'למשל: נועה, אורי...' : 'e.g. Emma, Noah...';
+
+  const childFullName = document.getElementById('childFullName');
+  if (childFullName) childFullName.placeholder = isHe ? 'למשל: נועה כהן' : 'e.g. Emma Cohen';
 
   // Style cards
   document.querySelectorAll('.style-name, .style-desc').forEach(el => {

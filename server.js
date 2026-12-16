@@ -844,6 +844,11 @@ function dbRowToBook(row) {
   return {
     bookId:           row.book_id,
     childName:        row.child_name        || "",
+    // Owner ruling 2026-12-15 (titles, solution א): childName is the FIRST
+    // name — the one the story and title use, exactly as typed. The full name
+    // is kept for the record and the future dedication screen, and must never
+    // reach a writing or image model.
+    childFullName:    row.child_full_name   || "",
     childAge:         row.child_age         || "",
     childGender:      row.child_gender      || "",
     storyIdea:        row.story_idea        || "",
@@ -870,6 +875,7 @@ function dbRowToBook(row) {
 function patchToDbFields(patch = {}) {
   const dbPatch = {};
   if ("childName"          in patch) dbPatch.child_name          = patch.childName;
+  if ("childFullName"      in patch) dbPatch.child_full_name     = patch.childFullName;
   if ("childAge"           in patch) dbPatch.child_age           = patch.childAge;
   if ("childGender"        in patch) dbPatch.child_gender        = patch.childGender;
   if ("storyIdea"          in patch) dbPatch.story_idea          = patch.storyIdea;
@@ -898,6 +904,7 @@ async function insertBook(book) {
     .insert({
       book_id:            book.bookId,
       child_name:         book.childName,
+      child_full_name:    book.childFullName || "",
       child_age:          book.childAge,
       child_gender:       book.childGender,
       story_idea:         book.storyIdea,
@@ -938,7 +945,7 @@ async function getBookLight(bookId) {
   const { data, error } = await supabase
     .from("books")
     .select([
-      "book_id", "child_name", "child_age", "child_gender",
+      "book_id", "child_name", "child_full_name", "child_age", "child_gender",
       "story_idea", "illustration_style", "customer_email",
       "character_reference", "generated_book",
       "selected_format", "selected_price",
@@ -2096,7 +2103,12 @@ app.post("/api/books/create", async (req, res) => {
 
     const book = {
       bookId,
+      // childName is the FIRST name — what the story and title use, exactly as
+      // typed (owner ruling 2026-12-15, titles solution א). The full name is a
+      // record field for the future dedication screen; it never reaches a
+      // model, so it is stored as typed, not brand-sanitized.
       childName:         cleanInput.childName        || "",
+      childFullName:     (rawInput.childFullName || "").trim(),
       childAge:          rawInput.childAge            || "",
       childGender:       rawInput.childGender         || "",
       storyIdea:         cleanInput.storyIdea         || "",

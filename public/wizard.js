@@ -8,7 +8,8 @@ const cameraInput      = document.getElementById("cameraInput");
 const galleryInput     = document.getElementById("galleryInput");
 const photoCheckMsg    = document.getElementById("photoCheckMsg");
 
-const childNameInput     = document.getElementById("childName");
+const childNameInput     = document.getElementById("childName");       // first name — goes into the story
+const childFullNameInput = document.getElementById("childFullName");   // optional — record + future dedication only
 const childAgeInput      = document.getElementById("childAge");
 const childGenderInput   = document.getElementById("childGender");
 const storyIdeaInput     = document.getElementById("storyIdea");
@@ -28,6 +29,7 @@ function saveSetupData() {
   return updateBookData({
     bookId:            "",
     childName:         (childNameInput     && childNameInput.value.trim())   || "",
+    childFullName:     (childFullNameInput && childFullNameInput.value.trim()) || "",
     childAge:          (childAgeInput      && childAgeInput.value)           || "",
     childGender:       (childGenderInput   && childGenderInput.value)        || "",
     storyIdea:         (storyIdeaInput     && storyIdeaInput.value.trim())   || "",
@@ -60,6 +62,7 @@ function validateSetupData() {
 function restoreSetupData() {
   var data = getBookData();
   if (data.childName     && childNameInput)     childNameInput.value     = data.childName;
+  if (data.childFullName && childFullNameInput) childFullNameInput.value = data.childFullName;
   if (data.childAge      && childAgeInput)      childAgeInput.value      = data.childAge;
   if (data.childGender   && childGenderInput)   childGenderInput.value   = data.childGender;
   if (data.storyIdea     && storyIdeaInput)     storyIdeaInput.value     = data.storyIdea;
