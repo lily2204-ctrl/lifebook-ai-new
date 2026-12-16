@@ -104,6 +104,7 @@ continueBtn.addEventListener("click", async function() {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         childName:          data.childName          || "",
+        childFullName:      data.childFullName      || "",
         childAge:           data.childAge           || "",
         childGender:        data.childGender        || "",
         storyIdea:          data.storyIdea          || "",

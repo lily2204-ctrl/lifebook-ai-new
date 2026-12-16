@@ -80,7 +80,7 @@ const I18N = {
     // the bundle product itself was removed 2026-12-15 (two products only).
     fmtBundleName: 'חבילה: דיגיטלי + מודפס',
     // Validation errors
-    errChildName: 'נא להזין את שם הילד/ה',
+    errChildName: 'נא להזין את השם הפרטי של הילד/ה',
     errChildAge: 'נא לבחור את גיל הילד/ה',
     errChildGender: 'נא לבחור את מין הילד/ה',
     errStoryIdea: 'נא להוסיף כיוון לסיפור',
@@ -352,7 +352,7 @@ const I18N = {
     // Legacy display only — the bundle product was removed 2026-12-15.
     fmtBundleName: 'Bundle: Digital + Printed',
     // Validation errors
-    errChildName: "Please enter the child's name.",
+    errChildName: "Please enter the child's first name.",
     errChildAge: "Please select the child's age.",
     errChildGender: "Please select the child's gender.",
     errStoryIdea: 'Please add a story direction.',
