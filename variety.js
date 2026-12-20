@@ -172,8 +172,13 @@ const CAST_WORDS = ["בשם", "אחות", "אחיו", "אח שלו", "אח של�
 const HEB_PREFIX_STACK = /^ו?(?:כש|ש)?[בלמכ]?ה?$/;
 const PREFIX_LOOKALIKES = new Set(["מים", "שים", "לחבר", "מחבר"]);
 const POSSESSIVE_SUFFIXES = ["ו", "ה", "י", "ך", "נו", "כם", "כן", "ם", "ן"];
-const tokenise = (t) => String(t || "").toLowerCase().split(/[^a-z\u05d0-\u05ea]+/).filter(Boolean);
-function coreMatches(tok, word) {
+// Exported 2026-12-20 for craft.js: the craft gate counts whether the declared
+// engine words actually appear in the page texts, and Hebrew whole-word
+// matching with the legal prefix stack is THIS rule — importing it is the only
+// way the craft gate and the variety draw can never disagree about what
+// "the word appears" means (the 9dc4a27 lesson, "ים" inside "פילים").
+export const tokenise = (t) => String(t || "").toLowerCase().split(/[^a-z\u05d0-\u05ea]+/).filter(Boolean);
+export function coreMatches(tok, word) {
   if (tok === word) return true;
   if (!tok.endsWith(word) || PREFIX_LOOKALIKES.has(tok)) return false;
   return HEB_PREFIX_STACK.test(tok.slice(0, tok.length - word.length));

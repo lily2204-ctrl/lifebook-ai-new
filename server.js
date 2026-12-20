@@ -75,6 +75,15 @@ import {
   measureAgeLanguage, findSoundWords, diffWords, mergeEditedPages,
   mergeRepairedPages, pageIndexes,
 } from "./law3.js";
+// The craft layer — stage 1 of the fiction fix (owner order 2026-12-20). The
+// "yes" side of the writing: law 3 forbids, this demands — the engine from the
+// parent's idea, the causal chain, the one emotional moment, the read-aloud
+// music. Imported, never re-typed, for the law-3 reason: tools/craft-proof.mjs
+// proves this gate by importing this file.
+import {
+  craftRules, craftSampleBlock, measureCraft, craftFeedback,
+  formatCraftMeasurement, parseCraftEcho, CRAFT_SCHEMA_SNIPPET,
+} from "./craft.js";
 
 // ── Image model ──────────────────────────────────────────────────────────────
 // Supreme illustration law 1 (LIFEBOOK_SPEC.md §1א): every illustration of the
@@ -3323,7 +3332,7 @@ async function runBookGenerationInner(bookId, opts = {}) {
             console.log(`generate-full [${bookId}]: הגרלת שלד — ${field} לא הוגרל: ${why}`);
           }
 
-          storyPrompt = `You are a premium personalized children's book writer.\n\n${writingRules}\n\nChild name: ${sanitizeBrandTerms(childName)}\nChild age: ${childAge}\nChild gender: ${childGender}\nStory direction: ${sanitizeBrandTerms(storyIdea)}\nIllustration style: ${safeStyle}\n${law3SampleBlock(bookLanguage)}\nReturn ONLY JSON:\n{\n  "title": "string",\n  "subtitle": "string",\n  "outfit": "string",\n  "coverMoment": "string",\n  "coverFromPage": 0,\n  "coverAngle": "string",\n  "scenePlan": {\n    "places": [ { "id": "string", "name": "string", "look": "string" } ],\n    "cast":   [ { "id": "string", "nameInStory": "string", "look": "string", "role": "string" } ],\n    "plot":   { "goal": "string", "obstacle": "string", "twist": "string", "ending": "string" }\n  },\n  "pages": [\n    {\n      "text": "string",\n      "imagePrompt": "string",\n      "outfit": "string",\n      "hands": "string",\n      "place": "string",\n      "spot": "string",\n      "sceneChange": "string",\n      "situation": "string",\n      "deed": "string",\n      "characters": ["string"],\n      "wow": false,\n      "humour": false,\n      "warmth": false\n    }\n  ]\n}\n\nRules:\n- Exactly 12 story pages\n- The child must clearly be the hero\n- imagePrompt describes the SCENE ONLY — the action, the place, the props, the other characters, and the camera framing. It must NEVER describe the hero's appearance: not hair, not eyes, not skin, not face, not age, not build, not identifying marks, and never a claim such as "the same face as the previous page". Clothing is the one thing that is not part of identity — it comes from the story, not from the photograph — and it has its own fields, so keep it out of imagePrompt too. The hero's identity comes from the reference photograph at illustration time, not from your words — appearance words compete with the photograph and make the child drift into a different child. Refer to the hero only as "the young storybook hero" (for a boy) or "the young storybook heroine" (for a girl) — never "the child", "boy", or "girl", and never a real person or a photograph.\n- Each imagePrompt must be written FROM THAT PAGE'S OWN TEXT. Name the specific action happening in that page's sentences, the place it happens, every object and prop the text mentions, and every other character present (animals, friends, family) — named the way the cast list names them and NOT described again. Their looks are spliced into every page they appear on from the cast list, by the engine; a second description written here can only contradict the first one. If an imagePrompt could be swapped with another page's imagePrompt without anyone noticing, it is wrong — rewrite it.\n${HANDS_FIELD_RULE}\n${OUTFIT_FIELD_RULE}\n- "coverMoment" is EXTRA and is NOT one of the twelve pages. Do not spend a page on it and do not shorten the story for it: the "pages" array must still contain exactly 12 entries, and coverMoment re-uses a moment that already happens on one of them. (Measured 2026-12-03: without this sentence the model returned 11 pages three attempts running, having quietly given the twelfth to the cover.) It is ONE single representative moment from the story, for the cover illustration. Write the action, the place, the props, the other characters and what the hands are doing — and NOT the camera: the cover's camera is the "coverAngle" field below, and the engine writes it into the instruction for you. No clothing either (the book outfit is added for you). Include the hero EXACTLY ONCE. It must be one scene, in one place, at one instant. Never a summary of the whole story, never two or three scenes combined, never a montage, collage, inset panels or vignettes. Choose the single image that would make a child want to open the book — and choose a moment that happens in DAYLIGHT: the cover of this book is always a daylight picture, even if the moment you like best is at night.\n- "coverFromPage" is the NUMBER (0-11) of the page whose moment the cover re-uses. Say which one. The illustrator of that page is told it is the cover's moment and must draw a DIFFERENT picture of it, and that cannot be done without the number.\n- "coverAngle" is where the camera stands for the COVER. Write back exactly one of these, spelled exactly as it appears here: ${Object.keys(COVER_ANGLES).map(a => `"${a}"`).join(" | ")}. The cover is not the page drawn a second time. On the cover the figures look out of the picture at the child holding the book, the upper third of the frame is left calm and uncluttered for the title, and the camera is deliberately not the camera the page will get. Choose the angle that shows the hero's face largest and clearest — a child in a shop picks a book up by the face on the front.\n- Vary the camera across the twelve pages. Begin every imagePrompt with exactly one of these framings: "Wide establishing shot", "Full-body shot", "Medium shot", or "Close-up". Across the twelve pages use "Wide establishing shot" at least three times, "Full-body shot" at least three times, and "Close-up" no more than twice. Choose the framing that the page's own moment calls for — a quiet bedtime page, a running page, and a group page must not be framed alike.\n- No page numbers inside text\n- No brand names\n- Do not mention copyrighted characters or logos\n- Language: ${bookLanguage === "en" ? "Write the ENTIRE story in English only." : HEBREW_LANGUAGE_RULE} Keep every field the illustrator reads always in English for image generation — imagePrompt, coverMoment, and the "outfit" and "hands" fields at both book and page level — ENTIRELY in English, including the names of animals and secondary characters. Never put a Hebrew word inside them. Refer to a secondary character by a plain English description ("the little fox", "her grandmother"), not by its Hebrew name: Hebrew letters inside an image instruction invite the illustrator to draw lettering, which is forbidden. The one exception is "nameInStory" in the cast list, which must be the name EXACTLY as the story text writes it, in the story's own language — the engine uses it to check that nobody in the words is missing from the pictures, and it is never sent to the illustrator.\n${law4Rules({ childAge, childName, standard: law4, singlePlaceRequested: law4SinglePlace })}${varietyRules(variety, { childAge })}`;
+          storyPrompt = `You are a premium personalized children's book writer.\n\n${writingRules}\n\n${craftRules(childAge, childName, bookLanguage)}\n\nChild name: ${sanitizeBrandTerms(childName)}\nChild age: ${childAge}\nChild gender: ${childGender}\nStory direction: ${sanitizeBrandTerms(storyIdea)}\nIllustration style: ${safeStyle}\n${craftSampleBlock(childAge, bookLanguage)}\nReturn ONLY JSON:\n{\n  "title": "string",\n  "subtitle": "string",\n  "outfit": "string",\n  "coverMoment": "string",\n  "coverFromPage": 0,\n  "coverAngle": "string",\n${CRAFT_SCHEMA_SNIPPET}  "scenePlan": {\n    "places": [ { "id": "string", "name": "string", "look": "string" } ],\n    "cast":   [ { "id": "string", "nameInStory": "string", "look": "string", "role": "string" } ],\n    "plot":   { "goal": "string", "obstacle": "string", "twist": "string", "ending": "string" }\n  },\n  "pages": [\n    {\n      "text": "string",\n      "imagePrompt": "string",\n      "outfit": "string",\n      "hands": "string",\n      "place": "string",\n      "spot": "string",\n      "sceneChange": "string",\n      "situation": "string",\n      "deed": "string",\n      "characters": ["string"],\n      "wow": false,\n      "humour": false,\n      "warmth": false\n    }\n  ]\n}\n\nRules:\n- Exactly 12 story pages\n- The child must clearly be the hero\n- imagePrompt describes the SCENE ONLY — the action, the place, the props, the other characters, and the camera framing. It must NEVER describe the hero's appearance: not hair, not eyes, not skin, not face, not age, not build, not identifying marks, and never a claim such as "the same face as the previous page". Clothing is the one thing that is not part of identity — it comes from the story, not from the photograph — and it has its own fields, so keep it out of imagePrompt too. The hero's identity comes from the reference photograph at illustration time, not from your words — appearance words compete with the photograph and make the child drift into a different child. Refer to the hero only as "the young storybook hero" (for a boy) or "the young storybook heroine" (for a girl) — never "the child", "boy", or "girl", and never a real person or a photograph.\n- Each imagePrompt must be written FROM THAT PAGE'S OWN TEXT. Name the specific action happening in that page's sentences, the place it happens, every object and prop the text mentions, and every other character present (animals, friends, family) — named the way the cast list names them and NOT described again. Their looks are spliced into every page they appear on from the cast list, by the engine; a second description written here can only contradict the first one. If an imagePrompt could be swapped with another page's imagePrompt without anyone noticing, it is wrong — rewrite it.\n${HANDS_FIELD_RULE}\n${OUTFIT_FIELD_RULE}\n- "coverMoment" is EXTRA and is NOT one of the twelve pages. Do not spend a page on it and do not shorten the story for it: the "pages" array must still contain exactly 12 entries, and coverMoment re-uses a moment that already happens on one of them. (Measured 2026-12-03: without this sentence the model returned 11 pages three attempts running, having quietly given the twelfth to the cover.) It is ONE single representative moment from the story, for the cover illustration. Write the action, the place, the props, the other characters and what the hands are doing — and NOT the camera: the cover's camera is the "coverAngle" field below, and the engine writes it into the instruction for you. No clothing either (the book outfit is added for you). Include the hero EXACTLY ONCE. It must be one scene, in one place, at one instant. Never a summary of the whole story, never two or three scenes combined, never a montage, collage, inset panels or vignettes. Choose the single image that would make a child want to open the book — and choose a moment that happens in DAYLIGHT: the cover of this book is always a daylight picture, even if the moment you like best is at night.\n- "coverFromPage" is the NUMBER (0-11) of the page whose moment the cover re-uses. Say which one. The illustrator of that page is told it is the cover's moment and must draw a DIFFERENT picture of it, and that cannot be done without the number.\n- "coverAngle" is where the camera stands for the COVER. Write back exactly one of these, spelled exactly as it appears here: ${Object.keys(COVER_ANGLES).map(a => `"${a}"`).join(" | ")}. The cover is not the page drawn a second time. On the cover the figures look out of the picture at the child holding the book, the upper third of the frame is left calm and uncluttered for the title, and the camera is deliberately not the camera the page will get. Choose the angle that shows the hero's face largest and clearest — a child in a shop picks a book up by the face on the front.\n- Vary the camera across the twelve pages. Begin every imagePrompt with exactly one of these framings: "Wide establishing shot", "Full-body shot", "Medium shot", or "Close-up". Across the twelve pages use "Wide establishing shot" at least three times, "Full-body shot" at least three times, and "Close-up" no more than twice. Choose the framing that the page's own moment calls for — a quiet bedtime page, a running page, and a group page must not be framed alike.\n- No page numbers inside text\n- No brand names\n- Do not mention copyrighted characters or logos\n- Language: ${bookLanguage === "en" ? "Write the ENTIRE story in English only." : HEBREW_LANGUAGE_RULE} Keep every field the illustrator reads always in English for image generation — imagePrompt, coverMoment, and the "outfit" and "hands" fields at both book and page level — ENTIRELY in English, including the names of animals and secondary characters. Never put a Hebrew word inside them. Refer to a secondary character by a plain English description ("the little fox", "her grandmother"), not by its Hebrew name: Hebrew letters inside an image instruction invite the illustrator to draw lettering, which is forbidden. The one exception is "nameInStory" in the cast list, which must be the name EXACTLY as the story text writes it, in the story's own language — the engine uses it to check that nobody in the words is missing from the pictures, and it is never sent to the illustrator.\n${law4Rules({ childAge, childName, standard: law4, singlePlaceRequested: law4SinglePlace })}${varietyRules(variety, { childAge })}`;
         }
 
         // ── OpenAI call (identical for both modes) — up to 2 retries if <12 pages ──
@@ -3400,6 +3409,12 @@ async function runBookGenerationInner(bookId, opts = {}) {
             // Null on a template book — no draw was made, and an empty object
             // would read like a draw of nothing.
             varietyDraw: variety ? { ...variety, echo: parseVarietyEcho(data) } : null,
+            // The craft declarations (stage 1 of the fiction fix). Same posture
+            // as the variety echo: only the declared fields, types coerced,
+            // nothing else rides along. Null when the model declared nothing —
+            // which measureCraft treats as its first certain failure, because
+            // an undeclared craft is an unmeasurable one.
+            craft: parseCraftEcho(data),
             pages:    Array.isArray(data.pages)
               ? data.pages.slice(0, 12).map((p, i) => {
                   // The outfit and the hands arrive as their own fields and are
@@ -3476,11 +3491,29 @@ async function runBookGenerationInner(bookId, opts = {}) {
           // with the loop, and "3 attempts" and "1 attempt" are a different
           // book quality-wise even when both end in PASS.
           let storyAttempts = 0;
-          for (let attempt = 1; attempt <= MAX_STORY_ATTEMPTS; attempt++) {
+          // Craft-gate state (stage 1 of the fiction fix). The owner's budget,
+          // verbatim: "חוסם = כתיבה חוזרת אחת עם המשוב, ואם גם היא נכשלת —
+          // עצירה רועשת." So: the FIRST craft failure buys exactly one rewrite
+          // whose prompt carries the gate's own feedback; the second buys a
+          // loud blocked_by_quality_gate stop with the story saved and zero
+          // image spend. Craft is deliberately NOT in `score` and never ships
+          // as "best of three" — a craft-failing story never ships at all.
+          let craftRewriteUsed  = false;
+          let craftBlocked      = null;
+          let craftBlockedCandidate = null;
+          let craftFeedbackBlock = "";
+          let lastCraftM        = null;
+          // The rewrite is guaranteed even when craft first fails on the last
+          // scheduled attempt (because earlier attempts died on other gates):
+          // the loop may grow by ONE attempt, once ever. Any other growth path
+          // would re-open the sixteen-minute story step this budget exists to
+          // prevent.
+          let maxAttempts = MAX_STORY_ATTEMPTS;
+          for (let attempt = 1; attempt <= maxAttempts; attempt++) {
             storyAttempts = attempt;
             console.log(`generate-full [${bookId}]: STEP 2 attempt ${attempt}/${MAX_STORY_ATTEMPTS}`);
             setGenStage(bookId, "writing", attempt > 1 ? `attempt ${attempt}` : "");
-            const completion = await callWriter(WRITER_MODEL, storyPrompt + pageSuffix, `story a${attempt}`, bookId);
+            const completion = await callWriter(WRITER_MODEL, storyPrompt + pageSuffix + craftFeedbackBlock, `story a${attempt}`, bookId);
             const raw = completion.choices?.[0]?.message?.content || "{}";
             const candidate = parseStoryResponse(raw);
             const intrusions = checkStoryLanguage(candidate);
@@ -3508,13 +3541,43 @@ async function runBookGenerationInner(bookId, opts = {}) {
               : null;
             const law4Fails = law4Result ? law4Result.failures.length : 0;
 
+            // The craft gate — stage 1 of the fiction fix, folded into the SAME
+            // attempt budget for the reasoning-model reason laws 3 and 4 were.
+            // Measured only on a structurally sound candidate: counting engine
+            // pages on a 7-page fragment blames the craft for the structure,
+            // and a craft "failure" earned that way would burn the one rewrite
+            // the owner allows on a book that was retrying anyway. Wizard
+            // custom only (`law4` is null on a template book — a template
+            // carries no parent idea to be the engine) and Hebrew only — every
+            // binder and sample in craft.js reads Hebrew, like law 3.
+            const structurallyClean = candidate.pages.length === 12 && intrusions.length === 0 && hebrewInImages.length === 0;
+            const craftM = structurallyClean && isHebrewBook && law4
+              ? measureCraft(candidate, { childAge, childName, storyIdea }) : null;
+            if (craftM) lastCraftM = craftM;
+            const craftFails = craftM ? craftM.failures.length : 0;
+
             const score = (12 - Math.min(candidate.pages.length, 12)) * 100 + intrusions.length + hebrewInImages.length + law3Fails + law4Fails;
             if (score < bestScore) { bestScore = score; best = candidate; }
 
-            if (candidate.pages.length === 12 && intrusions.length === 0 && hebrewInImages.length === 0 && law3Fails === 0 && law4Fails === 0) {
+            if (structurallyClean && law3Fails === 0 && law4Fails === 0 && craftFails === 0) {
               generatedBook = candidate;
-              console.log(`generate-full [${bookId}]: STEP 2 — got 12 pages, Hebrew clean, image fields English, law 3 clean${law4Result ? ", law 4 clean" : ""}, on attempt ${attempt}`);
+              console.log(`generate-full [${bookId}]: STEP 2 — got 12 pages, Hebrew clean, image fields English, law 3 clean${law4Result ? ", law 4 clean" : ""}${craftM ? ", craft clean" : ""}, on attempt ${attempt}`);
+              if (craftM) console.log(formatCraftMeasurement(craftM, `[${bookId}] attempt ${attempt}`));
               break;
+            }
+            if (craftFails) {
+              console.warn(`generate-full [${bookId}]: ⚠️ STEP 2 attempt ${attempt} — GATE craft: ${craftFails} failure(s) — ${craftM.failures.join("; ")}`);
+              console.log(formatCraftMeasurement(craftM, `[${bookId}] attempt ${attempt}`));
+              if (!craftRewriteUsed) {
+                craftRewriteUsed = true;
+                craftFeedbackBlock = craftFeedback(craftM);
+                if (attempt === maxAttempts) maxAttempts = Math.min(maxAttempts + 1, MAX_STORY_ATTEMPTS + 1);
+                console.warn(`generate-full [${bookId}]: craft — the one rewrite, with the gate's feedback in the prompt`);
+              } else {
+                craftBlocked = craftM.failures.join("; ");
+                craftBlockedCandidate = candidate;
+                break;
+              }
             }
             if (law4Fails) {
               console.warn(`generate-full [${bookId}]: ⚠️ STEP 2 attempt ${attempt} — GATE law 4: ${law4Fails} failure(s) — ${law4Result.failures.join("; ")}`);
@@ -3533,12 +3596,62 @@ async function runBookGenerationInner(bookId, opts = {}) {
             }
           }
 
-          if (!generatedBook) {
+          if (!generatedBook && !craftBlocked) {
             generatedBook = best;
             const left = checkStoryLanguage(generatedBook);
             const heb  = checkImageFieldsEnglish(generatedBook);
             const l4 = law4 ? measureLaw4(generatedBook, { childAge, childName, standard: law4, singlePlaceRequested: law4SinglePlace }) : null;
-            console.error(`generate-full [${bookId}]: ❌ STEP 2 FINAL FAILURE after ${MAX_STORY_ATTEMPTS} attempts — shipping the best of the three: ${generatedBook.pages.length}/12 pages, ${left.length} Latin word(s)${left.length ? ` — ${left.join(", ")}` : ""}, ${heb.length} Hebrew-in-image-field${heb.length ? ` — ${heb.join(", ")}` : ""}${l4 ? `, law 4 ${l4.blocking ? "PASS" : `FAIL — ${l4.failures.join("; ")}`}` : ""}`);
+            console.error(`generate-full [${bookId}]: ❌ STEP 2 FINAL FAILURE after ${storyAttempts} attempts — shipping the best of them: ${generatedBook.pages.length}/12 pages, ${left.length} Latin word(s)${left.length ? ` — ${left.join(", ")}` : ""}, ${heb.length} Hebrew-in-image-field${heb.length ? ` — ${heb.join(", ")}` : ""}${l4 ? `, law 4 ${l4.blocking ? "PASS" : `FAIL — ${l4.failures.join("; ")}`}` : ""}`);
+            // Craft's verdict on what is about to ship. "Best of the attempts"
+            // exists for the OTHER gates — a craft-failing story never ships
+            // (owner mandate 2026-12-20), because shipping it is the exact
+            // disease this layer was built against: a book that passed every
+            // prohibition and tells nothing. Measured fresh on the shipping
+            // candidate, which is not necessarily the one measured last.
+            if (isHebrewBook && law4 && generatedBook?.pages?.length === 12 && left.length === 0 && heb.length === 0) {
+              const finalCraft = measureCraft(generatedBook, { childAge, childName, storyIdea });
+              if (finalCraft.failures.length) {
+                craftBlocked = finalCraft.failures.join("; ");
+                craftBlockedCandidate = generatedBook;
+                lastCraftM = finalCraft;
+              }
+            }
+          }
+
+          // The craft stop. Placed BEFORE the early cover on purpose: the law-3
+          // ladder's block costs the one early-cover illustration (~$0.055);
+          // this one costs nothing at all — the story is measured inside STEP 2,
+          // before any image exists. The story and its measurement are saved
+          // first so the failing text can be read and judged; the throw carries
+          // qualityGate so the outer catch records blocked_by_quality_gate and
+          // the resume guard refuses to illustrate the refused story.
+          if (craftBlocked) {
+            await setGenerationStatus(bookId, craftBlockedCandidate, {
+              craftRecord: {
+                failures: lastCraftM?.failures || [],
+                notes:    lastCraftM?.notes    || [],
+                details:  lastCraftM?.details  || {},
+                rewriteUsed: craftRewriteUsed,
+                storyAttempts,
+              },
+            });
+            const e = new Error(`craft BLOCKING failure after the one rewrite — ${craftBlocked}`);
+            e.qualityGate = "craft";
+            throw e;
+          }
+
+          // The passing measurement rides with the book — the same record the
+          // owner reads for law 3 (preEditVerdict etc.), extended to the craft
+          // layer: which engine was declared, where the moment sits, what the
+          // counts were. Null when the gate did not run (template / English).
+          if (generatedBook && lastCraftM) {
+            generatedBook.craftRecord = {
+              failures: lastCraftM.failures,
+              notes:    lastCraftM.notes,
+              details:  lastCraftM.details,
+              rewriteUsed: craftRewriteUsed,
+              storyAttempts,
+            };
           }
 
           // ── The cover starts HERE, while the editor works ──────────────────
