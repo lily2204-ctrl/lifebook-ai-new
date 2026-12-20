@@ -215,7 +215,7 @@ Split layout everywhere (viewer + digital PDF): text half (solid rotating backgr
 - **"הספר בדרך" email + tracking** — Bookpod has a tracking API (no endpoint given) and sends an automatic email (recipient unknown — maybe the customer, in their name). Build ours only after that answer.
 - **Does "cinematic lighting" in soft3d darken books at source?** Hypothesis, not a finding: pages measure mean luminance 45–104 vs the 140–170 a children's book wants. The test: same book twice, one phrase changed, prompts diffed, luminance compared. Do not touch the style string before the measurement — it is the character-consistency path.
 - **Print station "sent to print" tab** — approved orders vanish from the pending list (only matters at relaunch).
-- **At launch:** verify a domain in Resend; change `EMAIL_FROM` + `ADMIN_EMAIL` + the public contact address; fix the email-template logo host.
+- **At launch:** verify a domain in Resend; change `EMAIL_FROM` + `ADMIN_EMAIL`; replace all **15 public contact-address occurrences** (currently the owner's private Gmail, `lily2204@gmail.com` — in `contact.html`, `delivery.html`, `index.html`, `terms.html` ×4, `js/i18n.js` ×8) with a business address on the new domain; fix the email-template logo host.
 
 ## File Structure
 ```
