@@ -262,6 +262,15 @@ function pageColors(pageIndex) {
   return { bg: pal[pageIndex % pal.length], color: isBoy ? BOY_TEXT : GIRL_TEXT };
 }
 
+// Group ד (owner mandate 2026-12-16): story text and titles come from the
+// wizard form and the writing model — not trusted HTML. Everything
+// interpolated into innerHTML goes through this.
+function escHtml(s) {
+  return String(s == null ? '' : s)
+    .replace(/&/g, '&amp;').replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+}
+
 function renderSpread(i) {
   const el    = $('bookSpread');
   const sp    = spreads[i];
@@ -276,7 +285,7 @@ function renderSpread(i) {
       el.innerHTML = `<div class="spread-cover-full">
         ${book.coverImage
           ? `<img src="${book.coverImage}" alt="Cover"/>`
-          : `<div class="cover-fallback"><div class="cover-fallback-icon">📖</div><div class="cover-fallback-title">${book.generatedBook?.title||'Your Book'}</div></div>`
+          : `<div class="cover-fallback"><div class="cover-fallback-icon">📖</div><div class="cover-fallback-title">${escHtml(book.generatedBook?.title||'Your Book')}</div></div>`
         }
       </div>`;
     } else {
@@ -299,7 +308,7 @@ function renderSpread(i) {
         const align  = isHeb ? 'right' : 'center';
         return `
           <div class="spread-left text-panel" style="background:${bg}">
-            <p style="color:${color};direction:${dir};text-align:${align}">${text}</p>
+            <p style="color:${color};direction:${dir};text-align:${align}">${escHtml(text)}</p>
             <span class="pg-num" style="color:${color}">${pi+1}</span>
           </div>
           <div class="spread-right image-panel">${img

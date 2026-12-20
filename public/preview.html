@@ -359,6 +359,16 @@ function showPreview() {
   mainLayout.classList.add("visible");
 }
 
+// Group ד (owner mandate 2026-12-16): childName and the story text come from
+// the wizard form and the writing model — neither is trusted HTML. Anyone can
+// create a book with <script> in the name and send the preview link to someone
+// else, so every interpolation into innerHTML goes through this.
+function escHtml(s) {
+  return String(s == null ? "" : s)
+    .replace(/&/g, "&amp;").replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+}
+
 function createPageCard(page, i, imgSrc) {
   var card = document.createElement("div");
   card.className = "page-card";
@@ -368,7 +378,7 @@ function createPageCard(page, i, imgSrc) {
   card.innerHTML =
     '<div class="page-num">' + (typeof i18nT === 'function' ? i18nT('pageLabel') : 'PAGE') + ' ' + (i+1) + '</div>' +
     '<div class="page-img-wrap" id="pimg-' + i + '">' + imgHtml + '</div>' +
-    '<div class="page-text">' + (page.text || "") + '</div>';
+    '<div class="page-text">' + escHtml(page.text || "") + '</div>';
   return card;
 }
 
@@ -500,7 +510,14 @@ async function pollBook() {
       if (b.childName && loadingChildName) {
         loadingChildName.textContent = b.childName;
         var loadingTitleEl = document.getElementById('loadingTitle');
-        if (loadingTitleEl) loadingTitleEl.innerHTML = (typeof i18nT === 'function' ? i18nT('creatingChild').replace('{name}', b.childName) : 'Creating ' + b.childName + "'s book...").replace(b.childName, '<span id="loadingChildName">' + b.childName + '</span>');
+        // Group ד XSS fix: the old line put the raw childName inside innerHTML
+        // twice — a name of "<img onerror=...>" executed in the browser of
+        // whoever opened the link. The template is escaped as a whole, then
+        // the escaped name is wrapped; nothing user-typed reaches the parser.
+        if (loadingTitleEl) {
+          var titleTpl = (typeof i18nT === 'function' ? i18nT('creatingChild') : 'Creating {name}\'s book...');
+          loadingTitleEl.innerHTML = escHtml(titleTpl).replace('{name}', '<span id="loadingChildName">' + escHtml(b.childName) + '</span>');
+        }
       }
 
       // Update steps
