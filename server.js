@@ -12,6 +12,7 @@ import bcrypt from "bcryptjs";
 import jwt    from "jsonwebtoken";
 import { scoreImagePrompts } from "./composition-gate.js";
 import { RATE_LIMIT_MAX_ATTEMPTS, isRateLimit, rateLimitWaitMs } from "./ratelimit.js";
+import { withSaveRetry } from "./savewrite.js";
 // Daily spend protection — owner mandate 2026-12-16. Imported, never re-typed:
 // tools/spend-proof.mjs proves the gate by importing spend.js, so the rule it
 // proves is the rule that runs. The gate sits INSIDE every function that calls
@@ -4504,16 +4505,22 @@ async function runBookGenerationInner(bookId, opts = {}) {
       // Save one finished page image: Storage first, base64 in the DB as fallback.
       // Used by the main batches and by the recovery round, so both store a page
       // the same way and a recovered page is indistinguishable from a first-pass one.
+      // Both writes go through withSaveRetry (savewrite.js) — book 7f46cbdb died
+      // with its gates passed because one bare fetch blipped in this function's
+      // twin below. The Storage fallback fires only after the retries are spent;
+      // the DB update, if it stays down, propagates to the existing loud failure.
       async function savePageImage(pageIndex, base64) {
         let imgValue = `data:image/jpeg;base64,${base64}`;
         try {
-          const url = await uploadImageToStorage(bookId, `page-${pageIndex}.jpg`, imgValue);
+          const url = await withSaveRetry(`${bookId} page-${pageIndex} storage`,
+            () => uploadImageToStorage(bookId, `page-${pageIndex}.jpg`, imgValue));
           if (url) imgValue = url;
         } catch (err) {
-          console.warn(`generate-full [${bookId}]: page-${pageIndex} Storage upload failed: ${err.message}`);
+          console.warn(`generate-full [${bookId}]: page-${pageIndex} Storage upload failed after retries, using base64: ${err.message}`);
         }
         fullImages[pageIndex] = imgValue;
-        await updateBookField(bookId, { fullImages: [...fullImages] });
+        await withSaveRetry(`${bookId} page-${pageIndex} db`,
+          () => updateBookField(bookId, { fullImages: [...fullImages] }));
       }
 
       // Log effective style before any scenePrompt is built
@@ -4584,18 +4591,24 @@ async function runBookGenerationInner(bookId, opts = {}) {
         return normalizeImageToBase64(resp?.data?.[0], `${bookId} cover`);
       }
 
+      // The exact function where book 7f46cbdb died (2026-12-23): Storage upload
+      // blipped (fallback worked), then the bare updateBookField fetch blipped
+      // too and threw unhandled. Both writes now carry the savewrite.js retry
+      // rule — 3 attempts, growing wait — before the existing paths take over.
       async function saveCoverImage(base64) {
         let coverValue = `data:image/jpeg;base64,${base64}`;
         try {
-          const coverUrl = await uploadImageToStorage(bookId, "cover.jpg", coverValue);
+          const coverUrl = await withSaveRetry(`${bookId} cover storage`,
+            () => uploadImageToStorage(bookId, "cover.jpg", coverValue));
           if (coverUrl) {
             coverValue = coverUrl;
             console.log(`generate-full [${bookId}]: cover uploaded to Storage`);
           }
         } catch (err) {
-          console.warn(`generate-full [${bookId}]: cover Storage upload failed, using base64: ${err.message}`);
+          console.warn(`generate-full [${bookId}]: cover Storage upload failed after retries, using base64: ${err.message}`);
         }
-        await updateBookField(bookId, { coverImage: coverValue });
+        await withSaveRetry(`${bookId} cover db`,
+          () => updateBookField(bookId, { coverImage: coverValue }));
         haveCover = true;
       }
 
