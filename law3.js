@@ -671,7 +671,42 @@ function measureAgeLanguage(pages, age) {
 // the line the owner disqualified by name — "עפיפון, כוכבים ועוגיות" — was the
 // subtitle of arm מ, not its title. A gate that reads only `title` would have
 // passed the exact string she rejected, and both lines are printed on the cover.
-function measureTitle(title, subtitle, age) {
+//
+// Owner order 2026-12-23 ("שלב 3 — הכותרות"), three new certain clauses:
+//  · THE DELETED FORMULAS ARE BANNED ON THE OUTPUT. The 2026-12-15 ruling
+//    deleted "{שם} ו{חפץ}" and "{שם} ו{דמות}" from the DRAW (commit 902e34a),
+//    but nothing stopped the writer from producing the shape anyway — a ban on
+//    the dice is not a ban on the result. Both banned formulas share one
+//    decidable surface: the line OPENS with the child's name and the next word
+//    is glued to the conjunction ו ("נועם והכדור", "איתן והשועל"). That exact
+//    opening pair is blocked, on the title AND on the subtitle. English books:
+//    the literal second word "and" is the same formula. Accepted price, stated:
+//    a second word whose own first letter is ו ("ורד") reads as the
+//    conjunction and is blocked — on a children's cover after a name, it is.
+//  · THE SUBTITLE IS NOT A SECOND TITLE: identical to the title (letters-only)
+//    is a certain failure — one line printed twice on a cover.
+//  · THE NAME DOES NOT OPEN BOTH LINES of the cover — the cover's version of
+//    requirement 14's consecutive-openers rule. Exact first-token match only,
+//    same no-prefix-stripping stance as measureNameOpeners.
+// Name-dependent clauses run only when a name was given; the honest shape
+// carries nameChecked so "did not run" is never read as "passed".
+const lettersOnly = (s) => (String(s || '').toLowerCase().match(/[a-z\u05d0-\u05ea]+/g) || []).join(' ');
+function measureTitle(title, subtitle, age, childName) {
+  const nameToks = (String(childName || '').toLowerCase().match(/[a-z\u05d0-\u05ea]+/g) || []);
+  const head = nameToks[0] || '';
+  // The formula is "the NAME, then ו-glued word". A multi-word name opens the
+  // line in either of its honest forms — "מילאן והגדר" AND "מילאן נבו והכדור"
+  // (the second is a real subtitle from book 6435ab72 that the head-only check
+  // missed in calibration) — so both prefixes are tried: the head alone, and
+  // the full name. Whichever matches, the word AFTER it must be the formula's ו.
+  const conj = (w) => /^ו[א-ת]{2,}$/.test(w || '') || w === 'and';
+  const formulaOpen = (t) => {
+    if (!head) return false;
+    const toks = (String(t).toLowerCase().match(/[a-z\u05d0-\u05ea]+/g) || []);
+    if (toks[0] !== head) return false;
+    if (conj(toks[1])) return true;
+    return nameToks.length > 1 && nameToks.every((n, j) => toks[j] === n) && conj(toks[nameToks.length]);
+  };
   const one = (raw, what, required) => {
     const t = String(raw || '').trim();
     const words = t ? t.split(/\s+/).length : 0;
@@ -682,13 +717,43 @@ function measureTitle(title, subtitle, age) {
     if (/\d/.test(t)) reasons.push(`${what}: מספר`);
     const hard = t.split(/\s+/).map(w => isHard(w.replace(/[^א-ת]/g, ''), age)).filter(Boolean);
     if (hard.length) reasons.push(`${what}: מילה קשה לגיל ${age} — ${hard.join(', ')}`);
+    if (formulaOpen(t)) reasons.push(`${what}: הנוסחה "{שם} ו..." ("${t}") — הדפוס שנמחק מההגרלה אסור גם על הפלט`);
     return { t, words, reasons };
   };
   const a = one(title, 'כותרת', true);
   const b = one(subtitle, 'כותרת משנה', false);
   const reasons = [...a.reasons, ...b.reasons];
+  if (a.t && b.t && lettersOnly(a.t) === lettersOnly(b.t)) {
+    reasons.push(`כותרת המשנה זהה לכותרת ("${b.t}") — אותה שורה פעמיים על הכריכה`);
+  }
+  if (head && b.t && firstToken(a.t) === head && firstToken(b.t) === head) {
+    reasons.push(`השם פותח גם את הכותרת וגם את כותרת המשנה — שתי שורות הכריכה נפתחות באותו שם`);
+  }
   return { title: a.t, words: a.words, subtitle: b.t, subtitleWords: b.words,
-           pass: reasons.length === 0, reasons };
+           nameChecked: !!head, pass: reasons.length === 0, reasons };
+}
+
+// The quote angle, the measurable half. The angle's own definition — "a short
+// line actually said aloud inside the story" — is a hard count: the title's
+// letters either appear in the pages or they do not. Letters-only match, so
+// punctuation and quote marks cannot fake a miss. The other half of the
+// owner's requirement — the quote must be understandable ALONE on a cover
+// ("פתחתי את הפיל" is the forbidden example) — is a judgement, and judgements
+// go to the writer as guidance, never to a gate (owner order 2026-12-23).
+// Runs only when THIS book's drawn angle is "quote" and the writer did not
+// declare it dropped; every other case reports "did not run", never "passed".
+function measureQuoteTitle(story) {
+  const draw = story?.varietyDraw;
+  if (!draw || String(draw.titleAngle || '') !== 'quote') {
+    return { ran: false, found: null, why: 'זווית הכותרת אינה ציטוט' };
+  }
+  if ((draw.echo?.dropped || []).map(String).includes('quote')) {
+    return { ran: false, found: null, why: 'הכותב הודיע שוויתר על זווית הציטוט' };
+  }
+  const t = lettersOnly(story?.title);
+  if (!t) return { ran: false, found: null, why: 'אין כותרת למדוד' };
+  const text = lettersOnly((story?.pages || []).map(p => p?.text || '').join(' '));
+  return { ran: true, found: text.includes(t), title: String(story.title).trim() };
 }
 
 // The owner asked for "the list of words the editor replaced". A model's own
@@ -842,6 +907,10 @@ function law3Failures(m) {
   // two they are about ("כותרת" / "כותרת משנה"), and prefixing produced
   // "כותרת: כותרת: 9 מילים" in the 2026-12-03 calibration.
   if (!m.title.pass)                       f.push(m.title.reasons.join('; '));
+  // The quote angle's measurable half. Blocks only on a certain miss; a book
+  // whose angle is not "quote" reports "did not run", never a pass or failure.
+  if (m.quoteTitle?.ran && !m.quoteTitle.found) f.push(
+    `זווית הכותרת היא ציטוט, אבל הכותרת "${m.quoteTitle.title}" אינה מופיעה בטקסט הסיפור — ציטוט חייב להיאמר בסיפור עצמו`);
   // Requirement 12. Blocks only on a hit; "could not run" is reported in
   // formatMeasurement and never counted as a pass or as a failure.
   if (m.pronounClarity.hits.length)        f.push(`כינוי שמגיע מעבר לדמות אחרת: ${
@@ -869,7 +938,8 @@ function measure(story, childName, childGender, childAge) {
   const pronouns = measurePronounMix(pages);
   const outOfRange = wordCounts.map((w, i) => ({ i, w })).filter(x => x.w < lo || x.w > hi);
   const ageLang = measureAgeLanguage(pages, childAge);
-  const title = measureTitle(story.title, story.subtitle, childAge);
+  const title = measureTitle(story.title, story.subtitle, childAge, childName);
+  const quoteTitle = measureQuoteTitle(story);
   const sounds = findSoundWords(pages, childName);
   // The cast comes from the story's own law-4 declaration. Read here rather
   // than passed in, so every existing caller of measure() gets the check
@@ -881,7 +951,7 @@ function measure(story, childName, childGender, childAge) {
   const m = {
     pages: pages.length,
     emotion, narrator, present, ambiguousTense, rep, framing, overlap, gender, pronouns,
-    wordCounts, range: [lo, hi], outOfRange, ageLang, title, sounds, pronounClarity,
+    wordCounts, range: [lo, hi], outOfRange, ageLang, title, quoteTitle, sounds, pronounClarity,
     nameOpeners, namedChild,
   };
   // The blocking verdict, and the reasons behind it, from one list — see
@@ -916,7 +986,12 @@ function formatMeasurement(m, label) {
   L.push(`  שער מסגור: ${m.framing.pass ? 'PASS' : 'FAIL'} ${JSON.stringify(m.framing.counts)}${m.framing.reasons.length ? ` — ${m.framing.reasons.join('; ')}` : ''}`);
   L.push(`  דמיון מקסימלי בין שתי סצנות: ${(m.overlap.worst * 100).toFixed(0)}%${m.overlap.where ? ` (עמודים ${m.overlap.where.join(' ו-')})` : ''}`);
   L.push(`  כותרת: "${m.title.title}" (${m.title.words} מילים) | כותרת משנה: "${m.title.subtitle}" (${m.title.subtitleWords} מילים)` +
-          ` — ${m.title.pass ? 'עוברות' : 'נפסל: ' + m.title.reasons.join('; ')}`);
+          ` — ${m.title.pass ? 'עוברות' : 'נפסל: ' + m.title.reasons.join('; ')}` +
+          (m.title.nameChecked ? '' : ' (בדיקות השם על הכותרות לא רצו — אין שם)'));
+  if (m.quoteTitle) L.push(`  זווית ציטוט (11): ${m.quoteTitle.ran
+    ? (m.quoteTitle.found ? `הכותרת "${m.quoteTitle.title}" נמצאה בטקסט הסיפור — עוברת`
+                          : `הכותרת "${m.quoteTitle.title}" לא נמצאה בטקסט הסיפור — נפסל`)
+    : `לא רצה — ${m.quoteTitle.why}`}`);
   L.push(`  אורך משפט (תקן לגיל: ממוצע עד ${m.ageLang.limits.mean}, מקסימום ${m.ageLang.limits.max}): ממוצע ${m.ageLang.mean} על ${m.ageLang.sentences} משפטים, הארוך ביותר ${m.ageLang.longest.w} מילים` +
           (m.ageLang.tooLong.length ? `\n      ${m.ageLang.tooLong.length} משפטים חורגים: ${m.ageLang.tooLong.map(x => `עמ' ${x.i} (${x.w})`).join(', ')}` : '') +
           `\n      הארוך ביותר: "${m.ageLang.longest.s}"`);
@@ -1045,7 +1120,10 @@ function law3Rules(childAge, childGender, bookLanguage = 'he', childName = '') {
 10. התאמה לגיל — ${ageLanguageRule(childAge)}
     משפט ממוצע עד ${sentenceLimits(childAge).mean} מילים, ומשפט אחד לא יעבור ${sentenceLimits(childAge).max} מילים.
     הכלל: כל מילה שילד/ה בגיל ${childAge} לא היה/הייתה אומר/ת בעצמו/ה — אסורה, בכל שפה. דוגמאות אמיתיות מספר שנפסל (בעברית): "רידדה", "קרצה", "חותכן", "השחימו", "הזהיבו", "גבעולים", "התרופפה", "ניתר", "חרטום". במקומן: "לחצה את הבצק", "חתכה", "צורה לעוגיות", "נעשו חומות", "עשב", "השתחרר", "קפץ", "אף".
-11. כותרת וכותרת משנה: קצרות וחמות, כמו של ספר ילדים אמיתי, **עד 5 מילים כל אחת**. בלי נקודה אמצעית, בלי פסיקים, בלי רשימה ("עפיפון, כוכבים ועוגיות" — פסול), בלי מספרים. ברוח של "איתן והשועל הזהוב". שתיהן עומדות גם בכלל הגיל, ושתיהן בשפת הסיפור.
+11. כותרת וכותרת משנה: קצרות וחמות, כמו של ספר ילדים אמיתי, **עד 5 מילים כל אחת**. בלי נקודה אמצעית, בלי פסיקים, בלי רשימה ("עפיפון, כוכבים ועוגיות" — פסול), בלי מספרים. שתיהן עומדות גם בכלל הגיל, ושתיהן בשפת הסיפור.
+    **נוסחת המדף אסורה — בשתי השורות:** כותרת או כותרת משנה שנפתחת בשם ואחריו ו' החיבור ("${nm} והכדור", "איתן והשועל הזהוב") פסולה. זו הנוסחה שכל מדף כבר מלא בה, והיא נבדקת אוטומטית ופוסלת.
+    **כותרת המשנה היא נשימה שנייה, לא כותרת שנייה:** היא מוסיפה משהו שהכותרת לא אמרה — לא חוזרת עליה, לא נפתחת באותו שם כשהכותרת כבר נפתחת בו, ולא מסגירה את התפנית. זהות לכותרת ושם בפתח שתי השורות — נבדקים אוטומטית ופוסלים.
+    **אם הכותרת היא ציטוט מהסיפור:** היא חייבת להיות מובנת לבדה על כריכה, למי שעוד לא קרא את הסיפור. "פתחתי את הפיל" — פסול: בלי ההקשר זה חסר פשר. והציטוט חייב באמת להיאמר בתוך הסיפור — זה נבדק אוטומטית ופוסל.
 12. בלי שום דבר שמרגיש "נכתב על ידי מכונה": לא כותרת-רשימה, לא סגירת מעגל מושלמת בכל עמוד, ולא ספירת מספרים שחוזרת לאורך הסיפור.
 13. מילות צליל — רק כאלה שכל ילד **בשפת הסיפור** מכיר. בעברית: "בום", "טיק-טק", "נם-נם", "הופ". **אסורה מילת צליל שמושאלת משפה אחרת** — בספר עברי אסור "קראק", "קראנץ'", "ווש", "בנג", שהן אנגלית באותיות עבריות. אם אין בשפת הסיפור צליל מוכר לאירוע — לתאר אותו במילים: "העוגייה נשברה לשניים", לא "קראק".
 14. כינוי ברור — לשני הכיוונים. **אם במשפט הקודם פעלה דמות אחרת — המשפט הבא חוזר לשם הילד/ה, לא ל"הוא"/"היא".** דוגמה אמיתית שנפסלה: "אמא פתחה את הסל. הוא שם בפנים את המלפפון." — אסור. כך כן: "אמא פתחה את הסל. ${nm} שם בפנים את המלפפון." זה מצמצם את סעיף 3: "הוא"/"היא" בפתח משפט מותרים רק כשהילד/ה עצמו/ה פעל/ה במשפט שלפניו. **ובכיוון השני — השם לא פותח שני משפטים רצופים.** כשהילד/ה פעל/ה במשפט הקודם ואין שום עמימות, המשפט הבא נפתח ב"הוא"/"היא" או במילה אחרת — לא בשם שוב. אסור: "${nm} ${isGirl ? 'רצה' : 'רץ'} אל הדלת. ${nm} ${isGirl ? 'פתחה' : 'פתח'} אותה." כך כן: "${nm} ${isGirl ? 'רצה' : 'רץ'} אל הדלת. ${isGirl ? 'היא פתחה' : 'הוא פתח'} אותה." שני הכיוונים נבדקים אוטומטית ופוסלים.
@@ -1174,6 +1252,9 @@ function editorPageNotes(m, pages = []) {
     hits.forEach(i => add(i, `פתיחה כפולה "${w}" (גם בעמ' ${hits.filter(x => x !== i).join(', ')})`));
   });
   if (!m.title?.pass) global.push(...(m.title.reasons || []));
+  if (m.quoteTitle?.ran && !m.quoteTitle.found) {
+    global.push(`זווית הכותרת היא ציטוט והכותרת "${m.quoteTitle.title}" אינה נאמרת בסיפור — החליפי אותה בשורה קצרה שבאמת נאמרת בו ושמובנת לבדה על כריכה`);
+  }
 
   const clean = pages.map((p, i) => i).filter(i => !byPage.has(i));
   return { byPage, global, unplaced, clean, trustworthy: unplaced.length === 0 };
@@ -1223,7 +1304,7 @@ ${law3Rules(childAge, childGender, bookLanguage, childName)}
 - **התאמת מין מול המין של הילד/ה (${childGender})**: כל פועל, שם תואר וכינוי, כולל דיבור של הילד/ה על עצמו/ה ופנייה אליו/ה. ודאי גם שכל דמות משנה שומרת על המין שלה בכל הספר.
 - **התאמה לגיל ${childAge}** — ${ageLanguageRule(childAge)} עברי על כל מילה ושאלי: האם ילד/ה בגיל ${childAge} מבין/ה אותה? כל מילה שהתשובה עליה "לא" — החליפי במילה פשוטה שילד/ה בגיל הזה אומר/ת, **בלי לפגוע בסיפור**: אותו אירוע, אותה פעולה, רק במילים שהוא/היא מכיר/ה.
   משפט ממוצע עד ${sentenceLimits(childAge).mean} מילים, ואף משפט לא יעבור ${sentenceLimits(childAge).max}. משפט ארוך — פצלי לשניים.
-- **הכותרת וכותרת המשנה**: כל אחת עד 5 מילים, חמה, בלי פסיק, בלי רשימה, בלי מספר, ובמילים שילד/ה בגיל ${childAge} מבין/ה. אם קיבלת רשימה ("עפיפון, כוכבים ועוגיות") — כתבי אחרת. שתיהן מודפסות על הכריכה.
+- **הכותרת וכותרת המשנה**: כל אחת עד 5 מילים, חמה, בלי פסיק, בלי רשימה, בלי מספר, ובמילים שילד/ה בגיל ${childAge} מבין/ה. אם קיבלת רשימה ("עפיפון, כוכבים ועוגיות") — כתבי אחרת. **נוסחת המדף אסורה בשתי השורות**: שורה שנפתחת בשם ואחריו ו' החיבור ("${childName} והכדור") — כתבי אחרת. כותרת המשנה מוסיפה משהו שהכותרת לא אמרה — לא זהה לה, ולא נפתחת באותו שם כשהכותרת כבר נפתחת בו. אם הכותרת היא ציטוט מהסיפור — היא נשארת שורה שבאמת נאמרת בסיפור ומובנת לבדה על כריכה. שתיהן מודפסות על הכריכה.
 - להוריד כל דבר שמרגיש "נכתב על ידי מכונה": כותרת-רשימה, סגירת מעגל מושלמת בכל עמוד, וספירת מספרים שחוזרת לאורך הסיפור.
 - **מילות צליל**: רק כאלה שכל ילד **בשפת הסיפור** מכיר (בעברית: בום, טיק-טק, נם-נם, הופ). מילת צליל מושאלת משפה אחרת — בספר עברי "קראק", "קראנץ'" — מוחלפת בצליל מוכר בשפת הסיפור, ואם אין כזה — מתוארת במילים ("העוגייה נשברה לשניים").
 - **"הילד"/"הילדה" מוחלף ב"${childName}" או בכינוי** (סעיף 17), ו**סדר מילים ספרותי מוחזר לסדר דיבור**: "עלה הילד על הגשר" → "${childName} עלה על הגשר". זה תיקון ניסוח טהור, בלי נגיעה בעלילה.
@@ -1417,7 +1498,7 @@ function mergeRepairedPages(story, repaired, askedIndexes) {
 
 export {
   // measurement
-  measure, law3Failures, mergeEditedText, mergeEditedPages, mergeRepairedPages, pageIndexes, formatMeasurement, measureAgeLanguage, measureTitle, measureGender,
+  measure, law3Failures, mergeEditedText, mergeEditedPages, mergeRepairedPages, pageIndexes, formatMeasurement, measureAgeLanguage, measureTitle, measureQuoteTitle, measureGender,
   measureFraming, measureRepetition, findEmotionLabels, findNarratorCalls,
   findPresentTense, findAmbiguousTense, findSoundWords, worstSceneOverlap,
   measurePronounClarity, measureNameOpeners, measureNamedChild,

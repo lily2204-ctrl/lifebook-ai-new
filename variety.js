@@ -109,7 +109,13 @@ export const TITLE_ANGLES = [
   { id: "question",     he: "שאלה",                          en: "a QUESTION — the title is a short question that the story answers" },
   { id: "moment-name",  he: "הרגע של {שם}",                  en: "the hero's MOMENT — the title names the single biggest moment of this story as {name}'s moment" },
   { id: "magic-moment", he: "רגע קסום בלי שם",               en: "a MAGICAL MOMENT — the title captures the story's most magical image, WITHOUT the child's name in it" },
-  { id: "quote",        he: "ציטוט מתוך הסיפור",             en: "a QUOTE — the title is a short line actually said aloud inside the story" },
+  // The quote angle carries the owner's 2026-12-23 requirement in its own text:
+  // the line must stand alone on a cover, for a reader who has not opened the
+  // book. "I opened the elephant" is her named example of what is forbidden —
+  // perfectly clear inside the story, gibberish on a cover. The standalone
+  // judgement is guidance here; the measurable half (the quote really IS said
+  // in the story) is gated in law3.js (measureQuoteTitle).
+  { id: "quote",        he: "ציטוט מתוך הסיפור",             en: "a QUOTE — the title is a short line actually said aloud inside the story, word for word, AND it must make complete sense on its own to someone who has never read the story. A line that is only clear in context (\"I opened the elephant\") is forbidden — a cover has no context." },
   { id: "name-verb",    he: "{שם} + פועל",                   en: "NAME + VERB — the child's name and a verb of what the child does in this story" },
 ];
 
