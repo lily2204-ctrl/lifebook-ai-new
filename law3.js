@@ -587,6 +587,62 @@ function measurePronounClarity(pages, childName, cast, childGender) {
   return { ran: true, hits, tested, names, heroGender, otherGender };
 }
 
+// ── requirement 14, the other direction: the name must not open two
+// consecutive sentences ──────────────────────────────────────────────────────
+// Owner ruling 2026-12-23 ("ריכוך כלל 14"). measurePronounClarity above stops
+// the pronoun that reaches ACROSS another character; this stops the opposite
+// disease — the name hammered at the head of sentence after sentence
+// ("מילאן נבו רץ. מילאן נבו קרא.") when a pronoun carries no ambiguity at all.
+// Together they are the two sides of one rule: after somebody else, the name;
+// after the hero, not the name again.
+//
+// What counts as "opens with the name" — three deliberate narrowings, all of
+// them running the permissive way, because this blocks:
+//  · EXACT first-word match only, no prefix stripping. "הגל" is not the name
+//    "גל" — it is the word "wave" — and coreMatches-style stripping would
+//    block a correct book for a child with a one-syllable name. A prefixed
+//    name ("ונועם רץ. ונועם קפץ") is therefore MISSED; a miss costs the
+//    owner's eye, an over-block costs rewriting a correct book.
+//  · A sentence that opens with a quote mark is dialogue and is skipped:
+//    "נועם! נועם!" קראה אמא — a mother calling the child's name twice is a
+//    vocative, not hero narration. This needs its own splitter: splitSentences
+//    STRIPS leading quote marks, which is right for length counting and wrong
+//    here, where the quote mark is the evidence.
+//  · Pairs are counted WITHIN a page only, like measurePronounClarity: a page
+//    turn is a breath, and the page is the unit the editor repairs.
+// For a multi-word name ("מילאן נבו") the FIRST token is the name head — the
+// story may open sentences with either form and both sound the same hammer.
+//
+// Honest error shape: a name that is also a common word ("שיר", "אור") can be
+// flagged when the common word happens to open the adjacent sentence. Two
+// consecutive sentences both opening with the exact same token is the pattern
+// the rule exists to stop regardless, so it is reported as a find.
+const NAME_SENT_SPLIT = /(?<=[.!?…]["'״”’»)\]]?)\s+|\n+/;
+const QUOTE_OPENER = /^[״"'“„]/;
+const firstToken = (s) => (String(s || '').toLowerCase().match(/[a-z\u05d0-\u05ea]+/) || [''])[0];
+
+function measureNameOpeners(pages, childName) {
+  const head = firstToken(String(childName || '').trim().split(/\s+/)[0]);
+  // No name — the check cannot run, and "did not run" must never read as
+  // "passed" (the same contract as measurePronounClarity).
+  if (!head) return { ran: false, hits: [], tested: 0, head: '', why: 'אין שם לילד' };
+  const hits = [];
+  let tested = 0;
+  pages.forEach((p, i) => {
+    const sentences = String(p.text || '')
+      .split(NAME_SENT_SPLIT)
+      .map(s => s.trim())
+      .filter(s => s.length > 1);
+    const opens = sentences.map(s => !QUOTE_OPENER.test(s) && firstToken(s) === head);
+    opens.forEach((o, k) => {
+      if (!o) return;
+      tested++;
+      if (k > 0 && opens[k - 1]) hits.push({ i, prev: sentences[k - 1], cur: sentences[k] });
+    });
+  });
+  return { ran: true, hits, tested, head };
+}
+
 function measureAgeLanguage(pages, age) {
   const lim = sentenceLimits(age);
   const sentences = pages.flatMap((p, i) => splitSentences(p.text).map(s => ({ i, s, w: s.split(/\s+/).length })));
@@ -790,6 +846,10 @@ function law3Failures(m) {
   // formatMeasurement and never counted as a pass or as a failure.
   if (m.pronounClarity.hits.length)        f.push(`כינוי שמגיע מעבר לדמות אחרת: ${
     m.pronounClarity.hits.map(h => `עמ' ${h.i} "${h.prev} | ${h.cur}" ("${h.other}" במשפט הקודם, ואחריו "${h.pronoun}")`).join('; ')}`);
+  // Requirement 14, the other direction. Blocks only on a hit; "could not run"
+  // is reported in formatMeasurement and never counted either way.
+  if (m.nameOpeners.hits.length)           f.push(`השם פותח שני משפטים רצופים: ${
+    m.nameOpeners.hits.map(h => `עמ' ${h.i} "${h.prev} | ${h.cur}"`).join('; ')}`);
   return f;
 }
 
@@ -816,12 +876,13 @@ function measure(story, childName, childGender, childAge) {
   // without a signature change — and so a story without a scenePlan reports
   // "could not run" instead of throwing.
   const pronounClarity = measurePronounClarity(pages, childName, story?.scenePlan?.cast, childGender);
+  const nameOpeners = measureNameOpeners(pages, childName);
   const namedChild = measureNamedChild(pages, childName, story?.scenePlan?.cast);
   const m = {
     pages: pages.length,
     emotion, narrator, present, ambiguousTense, rep, framing, overlap, gender, pronouns,
     wordCounts, range: [lo, hi], outOfRange, ageLang, title, sounds, pronounClarity,
-    namedChild,
+    nameOpeners, namedChild,
   };
   // The blocking verdict, and the reasons behind it, from one list — see
   // law3Failures above.
@@ -881,6 +942,15 @@ function formatMeasurement(m, label) {
         ? `\n      ${m.pronounClarity.otherGender.map(h => `עמ' ${h.i}: "${h.prev} | ${h.cur}"`).join('\n      ')}`
         : ' אין.')
     : `לא רצה — ${m.pronounClarity.why}.` +
+      `\n      "לא רצה" אינו "עבר": הבדיקה הזאת לא אמרה דבר על הספר הזה.`}`);
+  L.push(`  שם בפתח שני משפטים רצופים (14): ${m.nameOpeners.ran
+    ? `${m.nameOpeners.hits.length} זוגות מתוך ${m.nameOpeners.tested} משפטים שנפתחים בשם ("${m.nameOpeners.head}")` +
+      (m.nameOpeners.hits.length
+        ? `\n      ${m.nameOpeners.hits.map(h => `עמ' ${h.i}: "${h.prev} | ${h.cur}"`).join('\n      ')}`
+        : '') +
+      `\n      חוסמת. השוואה מדויקת למילה הראשונה בלבד: פתיחת דיבור במרכאות לא נספרת,` +
+      ` ושם עם תחילית ("ו${m.nameOpeners.head}") לא נספר — "הגל" אינו השם "גל". זוגות נספרים בתוך עמוד בלבד.`
+    : `לא רצה — ${m.nameOpeners.why}.` +
       `\n      "לא רצה" אינו "עבר": הבדיקה הזאת לא אמרה דבר על הספר הזה.`}`);
   L.push(`  שם במקום "הילד/ה" (17א): ${m.namedChild.childWord.length} מופעים` +
           (m.namedChild.childWord.length
@@ -978,7 +1048,7 @@ function law3Rules(childAge, childGender, bookLanguage = 'he', childName = '') {
 11. כותרת וכותרת משנה: קצרות וחמות, כמו של ספר ילדים אמיתי, **עד 5 מילים כל אחת**. בלי נקודה אמצעית, בלי פסיקים, בלי רשימה ("עפיפון, כוכבים ועוגיות" — פסול), בלי מספרים. ברוח של "איתן והשועל הזהוב". שתיהן עומדות גם בכלל הגיל, ושתיהן בשפת הסיפור.
 12. בלי שום דבר שמרגיש "נכתב על ידי מכונה": לא כותרת-רשימה, לא סגירת מעגל מושלמת בכל עמוד, ולא ספירת מספרים שחוזרת לאורך הסיפור.
 13. מילות צליל — רק כאלה שכל ילד **בשפת הסיפור** מכיר. בעברית: "בום", "טיק-טק", "נם-נם", "הופ". **אסורה מילת צליל שמושאלת משפה אחרת** — בספר עברי אסור "קראק", "קראנץ'", "ווש", "בנג", שהן אנגלית באותיות עבריות. אם אין בשפת הסיפור צליל מוכר לאירוע — לתאר אותו במילים: "העוגייה נשברה לשניים", לא "קראק".
-14. כינוי ברור. **אם במשפט הקודם פעלה דמות אחרת — המשפט הבא חוזר לשם הילד/ה, לא ל"הוא"/"היא".** דוגמה אמיתית שנפסלה: "אמא פתחה את הסל. הוא שם בפנים את המלפפון." — אסור. כך כן: "אמא פתחה את הסל. ${nm} שם בפנים את המלפפון." זה מצמצם את סעיף 3: "הוא"/"היא" בפתח משפט מותרים רק כשהילד/ה עצמו/ה פעל/ה במשפט שלפניו. הסעיף הזה נבדק אוטומטית ופוסל.
+14. כינוי ברור — לשני הכיוונים. **אם במשפט הקודם פעלה דמות אחרת — המשפט הבא חוזר לשם הילד/ה, לא ל"הוא"/"היא".** דוגמה אמיתית שנפסלה: "אמא פתחה את הסל. הוא שם בפנים את המלפפון." — אסור. כך כן: "אמא פתחה את הסל. ${nm} שם בפנים את המלפפון." זה מצמצם את סעיף 3: "הוא"/"היא" בפתח משפט מותרים רק כשהילד/ה עצמו/ה פעל/ה במשפט שלפניו. **ובכיוון השני — השם לא פותח שני משפטים רצופים.** כשהילד/ה פעל/ה במשפט הקודם ואין שום עמימות, המשפט הבא נפתח ב"הוא"/"היא" או במילה אחרת — לא בשם שוב. אסור: "${nm} ${isGirl ? 'רצה' : 'רץ'} אל הדלת. ${nm} ${isGirl ? 'פתחה' : 'פתח'} אותה." כך כן: "${nm} ${isGirl ? 'רצה' : 'רץ'} אל הדלת. ${isGirl ? 'היא פתחה' : 'הוא פתח'} אותה." שני הכיוונים נבדקים אוטומטית ופוסלים.
 15. היגיון ברור לגיל. כל פעולה מובנת מהטקסט עצמו — מי עשה, במה, ולמה. הקורא לא צריך להשלים בעצמו. דוגמה אמיתית שנפסלה: "רגל אחת נכנסה למים. אמא פתחה את הסל. הוא הוציא את הרגל מהמים ושם את הדובי בסל." — של מי הרגל, ולמה הדובי נכנס לסל. כך כן: לכתוב שהרגל היא של הילד/ה, ולכתוב שהדובי נכנס לסל כדי שלא יירטב.
 16. ביטחון. ${Number(childAge) >= 5 ? `הילד/ה בגיל ${childAge} יכול/ה להיות לבד בסצנה, אבל לא במצב מסוכן בלי מבוגר.` : `הילד/ה בגיל ${childAge} — **בכל סצנה מחוץ לבית מבוגר נמצא בקרבת מקום**, ורואים אותו בטקסט או בתמונה. דוגמה אמיתית שנפסלה: ילד בן 3 יוצא לבד מהחצר אל שביל, פוגש כלב זר ונכנס בין שיחים — ארבעה עמודים בלי מבוגר. כך כן: אמא הולכת איתו, או נמצאת בפתח ורואים אותה.`}
 17. **${nm} או כינוי — לא "הילד"/"הילדה".** אסור לקרוא לגיבור/ה "הילד", "הילדה", "הקטן", "הקטנה". יש לו/ה שם, והשם הוא מה שההורה קונה. וגם — **סדר מילים של דיבור, לא של ספרות**: קודם מי, אחר כך מה עשה. אסור "עלה ${isGirl ? 'הילדה' : 'הילד'} על הגשר", אסור "${isGirl ? 'אמרה היא' : 'אמר הוא'}", אסור "אל הגדר רץ ${nm}". כך כן: "${nm} ${isGirl ? 'עלתה' : 'עלה'} על הגשר", "${nm} ${isGirl ? 'רצה' : 'רץ'} אל הגדר".
@@ -1094,6 +1164,7 @@ function editorPageNotes(m, pages = []) {
     unplaced.push(`ממוצע המשפט בספר ${m.ageLang.mean} > ${m.ageLang.limits.mean} — פיצול משפטים נדרש גם בעמודים שאין בהם ממצא`);
   }
   (m.pronounClarity?.hits || []).forEach(h => add(h.i, `כינוי "${h.pronoun}" שיכול להתייחס ל"${h.other}"`));
+  (m.nameOpeners?.hits || []).forEach(h => add(h.i, `השם פותח שני משפטים רצופים ("${h.prev} | ${h.cur}") — פתחי את המשפט השני בכינוי`));
   (m.sounds || []).forEach(x => add(x.i, `מילת צליל חשודה "${x.w}" (${x.why})`));
   (m.namedChild?.childWord || []).forEach(x => add(x.i, `"${x.w}" במקום שם הגיבור/ה`));
   (m.namedChild?.inverted || []).forEach(x => add(x.i, `סדר מילים ספרותי — "${x.w}" לפני השם`));
@@ -1147,7 +1218,7 @@ ${law3Rules(childAge, childGender, bookLanguage, childName)}
 בדקי במפורש, סעיף סעיף:
 - כל תווית רגש הוחלפה בפעולה, בגוף או בדיבור.
 - אין סימן קריאה או שאלה בקריינות — רק בדיבור.
-- אין שתי פתיחות עמוד זהות, ושם הילד/ה לא בכל עמוד.
+- אין שתי פתיחות עמוד זהות, שם הילד/ה לא בכל עמוד, והשם לא פותח שני משפטים רצופים.
 - כל עמוד ${wordRange(childAge)[0]}–${wordRange(childAge)[1]} מילים.
 - **התאמת מין מול המין של הילד/ה (${childGender})**: כל פועל, שם תואר וכינוי, כולל דיבור של הילד/ה על עצמו/ה ופנייה אליו/ה. ודאי גם שכל דמות משנה שומרת על המין שלה בכל הספר.
 - **התאמה לגיל ${childAge}** — ${ageLanguageRule(childAge)} עברי על כל מילה ושאלי: האם ילד/ה בגיל ${childAge} מבין/ה אותה? כל מילה שהתשובה עליה "לא" — החליפי במילה פשוטה שילד/ה בגיל הזה אומר/ת, **בלי לפגוע בסיפור**: אותו אירוע, אותה פעולה, רק במילים שהוא/היא מכיר/ה.
@@ -1161,7 +1232,7 @@ ${law3Rules(childAge, childGender, bookLanguage, childName)}
 
 **שינוי מינימלי — הנחייה מחייבת.** את מתקנת ומשפרת מעט, לא כותבת מחדש.
 - עמוד שאין בו בעיה — אל תיגעי בו בכלל. עמוד שלא השתנה טוב מעמוד ששוכתב.
-- אל תחליפי את שם ${childName} בכינוי ("היא", "הוא"). עמוד שנפתח בשם — נשאר פותח בשם, וגם לא בעקיפין ("כשהגיעה למטבח, היא פתחה"). עמוד שהשם מופיע בו — השם נשאר בו.
+- החלפת שם ${childName} בכינוי ("היא", "הוא") מותרת **רק כשאין שום עמימות**: ${childName} עצמו/ה פעל/ה במשפט הקודם, ואף דמות אחרת לא מופיעה בו. אם במשפט הקודם מופיעה דמות אחרת — השם נשאר (סעיף 14). **כשהשם פותח שני משפטים רצופים — חובה לתקן: פתחי את המשפט השני בכינוי** (זה בדיוק המקרה שאין בו עמימות). ושני גבולות: עמוד שהשם מופיע בו — לפחות הופעה אחת של השם נשארת בו, והשם הוא מה שההורה קונה — אל תדללי אותו מעבר למה שסעיף 14 דורש.
 - אל תמחקי דיאלוג, ואל תחליפי תיאור ציורי בתיאור חיוור. "לווייתן כחול כיסה את כל הקיר" לא הופך ל"היה מצויר על הקיר".
 - מצאת בעיה בעמוד — תקני אותה ואת מה שהיא גוררת, ולא יותר. ניסוח שכבר תקין לא צריך שיפור.
 ${editorFindingsBlock(measurement, story?.pages || [], childAge)}
@@ -1349,7 +1420,7 @@ export {
   measure, law3Failures, mergeEditedText, mergeEditedPages, mergeRepairedPages, pageIndexes, formatMeasurement, measureAgeLanguage, measureTitle, measureGender,
   measureFraming, measureRepetition, findEmotionLabels, findNarratorCalls,
   findPresentTense, findAmbiguousTense, findSoundWords, worstSceneOverlap,
-  measurePronounClarity, measureNamedChild,
+  measurePronounClarity, measureNameOpeners, measureNamedChild,
   diffWords, splitSentences,
   // thresholds
   wordRange, sentenceLimits, ageLanguageRule, HARD_LEVELS,
